@@ -307,3 +307,56 @@ test('contarPublicacoesDoDia ignora o que é anterior à janela', async () => {
 });
 
 
+
+/* ===== CA-9 (bug de 28/11): o story contava POST no proprio teto ===== */
+
+test('CA-9: posts publicados NAO consomem o teto do story', async () => {
+  // Cenario real de 28/11: 6 stories + 6 posts no dia, teto do story = 12.
+  // Antes da correcao `contarPublicacoesDoDia(midiaDir, desde)` somava os dois
+  // formatos (12 >= 12) e o canal do story travava com 6 vagas livres.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acervo-ca8-'));
+  try {
+    const agora = new Date().toISOString();
+    for (let i = 0; i < 6; i += 1) {
+      await registrarNoAcervo(dir, `meli-STORY${i}`, {
+        arquivo: `s${i}.jpg`,
+        link: 'https://x/1',
+        preco: 10,
+        formato: 'story',
+      });
+      marcarPublicado(dir, `meli-STORY${i}`, { mediaId: `s${i}` });
+      await registrarNoAcervo(dir, `meli-POST${i}:post`, {
+        arquivo: `p${i}.jpg`,
+        link: 'https://x/2',
+        preco: 10,
+        formato: 'post',
+      });
+      marcarPublicado(dir, `meli-POST${i}:post`, { mediaId: `p${i}` });
+    }
+
+    const desde = Date.parse(agora) - 60_000;
+    assert.equal(contarPublicacoesDoDia(dir, desde), 12, 'sem formato soma os dois');
+    assert.equal(contarPublicacoesDoDia(dir, desde, 'story'), 6, 'so stories');
+    assert.equal(contarPublicacoesDoDia(dir, desde, 'post'), 6, 'so posts');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CA-9: o chamador do story passa o formato (bug de 28/11)', () => {
+  // A funcao de contagem ja estava certa; o defeito era o CHAMADOR que omitia
+  // o 3o argumento e somava story+post no teto do story.
+  const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const fonte = fs.readFileSync(path.join(raiz, 'src', 'canais', 'publicacao.js'), 'utf8');
+
+  const chamadas = fonte.match(/contarPublicacoesDoDia\([^)]*\)/g) || [];
+  assert.ok(chamadas.length >= 3, `esperadas 3 chamadas, achou ${chamadas.length}`);
+
+  for (const c of chamadas) {
+    assert.match(
+      c,
+      /'(story|post|reel)'/,
+      `chamada sem formato (soma story+post e estoura o teto): ${c}`,
+    );
+  }
+});
