@@ -1320,6 +1320,13 @@ async function iniciarWhatsApp() {
           // baixa e descriptografa — sem o renderer processar imagem.
           if (!imagemBase64 && config.whatsapp.midiaNoNode !== false) {
             const alvo = candidatos[0];
+            if (!alvo) {
+              // DIAG: sem id nao ha como pedir metadados — e antes isso era
+              // silencioso (o fallback nunca rodava e ninguem sabia).
+              console.log(
+                `   [foto] sem id de mensagem para o fallback Node (type=${msg.type})`
+              );
+            }
             if (alvo) {
               const meta = await metadadosNaPagina(client, alvo);
               if (meta?.__diag) {
