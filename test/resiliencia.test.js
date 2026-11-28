@@ -135,8 +135,9 @@ test('CA-3: limparCacheDoPerfil apaga so caches e preserva a sessao', () => {
 
 /* ============ CA-4: documentacao no .env.example ============ */
 
-test('CA-4: .env.example documenta WPP_TENTATIVAS e WPP_TRAVAMENTO_SEG', () => {
+test('CA-4: .env.example documenta WPP_TENTATIVAS, WPP_TRAVAMENTO_SEG e WPP_CDP_PORT', () => {
   const env = fs.readFileSync(path.join(RAIZ, '.env.example'), 'utf8');
   assert.match(env, /WPP_TENTATIVAS=3/);
   assert.match(env, /WPP_TRAVAMENTO_SEG=90/);
+  assert.match(env, /WPP_CDP_PORT=9223/);
 });
