@@ -927,6 +927,13 @@ async function criarClienteWhatsApp(chave) {
     },
     statusFind: (status) => {
       if (status === "notLogged") chave.pediuQR = true;
+      // DIAG: o watchdog do create le este campo para dizer em qual estado travou.
+      try {
+        globalThis.__waUltimoStatus = status;
+        globalThis.__waStatusEm = Date.now();
+      } catch {
+        // sem estado global: o log principal continua valendo
+      }
       console.log(`   ${traduzirStatus(status)}`);
       // Depois de conectado, ficar sem navegador é estado terminal: o app vive,
       // falha em toda chamada e o supervisor nunca religa (fica `active` sem
@@ -963,7 +970,26 @@ async function conectarWhatsAppComRetry() {
     limparRestosChrome();
     const chave = { autoCloseMs, pediuQR: false };
     try {
-      const client = await criarClienteWhatsApp(chave);
+      // DIAG: cronometro do create. Quando o create() trava em MAIN, este log
+      // mostra ha quanto tempo ele esta pendurado (o `Auto close remain` some
+      // no meio do ruido de debug).
+      const inicioCreate = Date.now();
+      const inicioEstado = Date.now();
+      const vigia = setInterval(() => {
+        const st = globalThis.__waUltimoStatus || "?";
+        const desde = globalThis.__waStatusEm || inicioEstado;
+        console.log(
+          `   [wa] create pendurado ha ${Math.round((Date.now() - inicioCreate) / 1000)}s · ultimo estado=${st} (ha ${Math.round((Date.now() - desde) / 1000)}s)`
+        );
+      }, 30_000);
+      if (typeof vigia.unref === "function") vigia.unref();
+      let client;
+      try {
+        client = await criarClienteWhatsApp(chave);
+      } finally {
+        clearInterval(vigia);
+        console.log(`   [wa] create retornou em ${Math.round((Date.now() - inicioCreate) / 1000)}s`);
+      }
       pediuQR = pediuQR || chave.pediuQR;
       console.log(`✅ WhatsApp conectado na tentativa ${i}/${tentativas}.`);
       whatsappConectado = true;
@@ -1296,6 +1322,13 @@ async function iniciarWhatsApp() {
             const alvo = candidatos[0];
             if (alvo) {
               const meta = await metadadosNaPagina(client, alvo);
+              if (meta?.__diag) {
+                console.log(
+                  `   [foto] metadados AUSENTES · chaves msg=${(meta.chavesDaMensagem || []).join(",")} · chaves midia=${(meta.chavesDaMidia || []).join(",")}`
+                );
+              } else if (!meta?.directPath) {
+                console.log(`   [foto] metadados nao retornaram (pagina lenta ou frame morto)`);
+              }
               if (meta?.directPath) {
                 const baixada = await baixarMidiaForaDoNavegador({
                   metadados: meta,

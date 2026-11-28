@@ -226,7 +226,16 @@ export async function metadadosNaPagina(
             msg?.message?.imageMessage ||
             msg?.message?.videoMessage ||
             {};
-          if (!midia?.directPath) return null;
+          if (!midia?.directPath) {
+          // DIAG: estrutura real da mensagem (o fallback so funciona se
+          // soubermos onde estao directPath e mediaKey).
+          return {
+            __diag: true,
+            chavesDaMensagem: Object.keys(msg || {}).slice(0, 25),
+            chavesDaMidia: Object.keys(midia || {}).slice(0, 25),
+            temMediaData: Boolean(msg?.mediaData),
+          };
+        }
           const paraBase64 = (v) => {
             if (!v) return null;
             if (typeof v === 'string') return v;
