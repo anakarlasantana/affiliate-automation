@@ -18,10 +18,17 @@ export const LARGURA = 1080;
 export const ALTURA = 1920;
 export const FONTE_PADRAO = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
 
-/** CTA por destino da bio (a API do Instagram não deixa sticker de link). */
+/**
+ * CTA por destino da bio (a API do Instagram não deixa sticker de link).
+ *
+ * FEAT-025: `vitrine` é o terceiro destino. Cupom sem produto não tem item para
+ * prometer, então o link leva à vitrine do garimpa e o CTA diz isso — em vez de
+ * "oferta do dia", que faria o seguidor esperar um produto específico.
+ */
 export const CTAS = {
   grupo: { principal: 'ENTRE NO GRUPO', apoio: 'link na bio' },
   oferta: { principal: 'LINK NA BIO', apoio: 'oferta do dia' },
+  vitrine: { principal: 'ACHADOS DO GARIMPA', apoio: 'link na bio' },
 };
 
 /** "R$ 199" (sem centavos quando inteiro) — preço de story é curto. */

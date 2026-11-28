@@ -43,6 +43,9 @@ export async function registrarOferta({
   titulo = '',
   imagemBase64 = null,
   placeholder = false,
+  // FEAT-025: destino do CTA da oferta. `vitrine` vale para cupom sem produto —
+  // o link leva a vitrine do garimpa, nao a um item especifico.
+  destino = null,
   config: cfg = config,
   deps = {},
 } = {}) {
@@ -74,7 +77,7 @@ export async function registrarOferta({
 
   const textos = textosDoStory(
     { atual: valorPreco, antigo: null, desconto: null },
-    cfg.publicacao.goDestino || 'grupo',
+    destino || cfg.publicacao.goDestino || 'grupo',
   );
   if (!textos) {
     return { chave: chaveUrl, destino: Boolean(link), acervo: false, motivo: 'sem-preco' };

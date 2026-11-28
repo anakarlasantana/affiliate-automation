@@ -92,6 +92,28 @@ Legenda: ✅ validado · ⚠️ lacuna conhecida (adiada — loja não configura
 - **⚠️ Faltando (adiado — `AMAZON_TAG` vazia no `.env`):** `linkId` (ads nativos — o regex atual só casa `linkcode`), `mkevt, mkcid, mkrid, bbn` (hash de campanha), `sprefix, keywords, crid, dcb, vpcd, dib, dib_tag` (ruído de busca). Nenhum identifica produto — removê-los é seguro.
 - **Entra depois:** `tag=<AMAZON_TAG>`.
 
+#### Cupom sem produto (FEAT-025)
+
+Quando o texto **só anuncia uma promoção** — `Novo cupom no Meli. 10% OFF, acima de R$ 79,
+Limite de R$ 30.` — não existe produto para linkar. O mergulhador acha um item qualquer dentro da
+vitrine de terceiro, e publicar aquele link criava um **post fake**: o seguidor clicava esperando o
+cupom e caía numa fritadeira.
+
+O que o sistema faz agora:
+
+| Item | Comportamento |
+|---|---|
+| Detecção | `pareceCupomSemProduto()` — `acima`, `limite`, `desconto`, `off`… não contam como produto |
+| Link publicado | `mercadolivre.com.br/social/<MELI_SOCIAL_ID>` (a vitrine), no WhatsApp **e** no story |
+| Link curto `/go/<chave>` | aponta para a **vitrine**, não para o produto aleatório |
+| CTA do criativo | `ACHADOS DO GARIMPA` / `link na bio` |
+| Sem `MELI_SOCIAL_ID` | **descarta** com `cupom-sem-vitrine` (nunca link sem rastreio) |
+| Cupom **com** produto | segue o fluxo normal — link do produto |
+
+O defeito original: o filtro exigia palavras com ≥ 5 letras, e `acima` (5) / `limite` (6) passavam
+como se nomeassem item. A lista de stopwords de cupom resolve isso e o CA-2 garante que
+`"Air fryer Mondial com cupom"` continue sendo tratado como produto.
+
 ### Magalu ⚠️ lacuna adiada
 
 - **Formatos de produto:** `magazineluiza.com.br/p/<id>` e `/oferta/...`; forma oficial de afiliado: `magazinevoce.com.br/magazine<loja>/<path>`; rastreamento em `magazineluiza.com.br` via **`promoter_id`** (+ `partner_id`).

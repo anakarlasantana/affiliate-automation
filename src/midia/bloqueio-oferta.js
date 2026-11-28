@@ -14,6 +14,14 @@
 const VAZIAS = new Set([
   'para', 'com', 'sem', 'por', 'dos', 'das', 'uma', 'uns', 'umas', 'que', 'mais',
   'mini', 'novo', 'nova', 'original', 'unidade', 'unidades', 'cores', 'cor',
+  // FEAT-025: vocabulario de CUPOM. Nao nomeia item nenhum, mas tem >= 4 letras
+  // e passava pelo filtro — 'acima' e 'limite' faziam pareceCupomSemProduto
+  // devolver false em "Novo cupom no Meli. 10% OFF, acima de R$ 79, Limite de R$ 30.",
+  // e a oferta publicava um produto aleatorio da vitrine.
+  'acima', 'abaixo', 'limite', 'desconto', 'descontos', 'off', 'frete', 'valor',
+  'minimo', 'maximo', 'aplicavel', 'resgate', 'parcelado', 'parcelamento',
+  'compre', 'ganhe', 'aproveite', 'valido', 'valida', 'regras', 'regulamento',
+  'primeira', 'primeiras', 'somente', 'todos', 'todas', 'selecionados',
 ]);
 
 /** Normaliza acento e caixa; devolve as palavras significativas (>=4 letras). */

@@ -167,3 +167,19 @@ test('FEAT-011 CA-5: destino "oferta" usa o CTA LINK NA BIO', () => {
   assert.equal(oferta.apoio, 'oferta do dia');
   assert.notEqual(textosDoStory(preco, 'grupo').principal, 'LINK NA BIO');
 });
+
+/* ===== FEAT-025: CTA do cupom sem produto ===== */
+
+test('CA-5: o cupom usa o CTA ACHADOS DO GARIMPA', () => {
+  // O story de produto usa ENTRE NO GRUPO/LINK NA BIO. O cupom nao promete item
+  // nenhum, entao o CTA diz que o destino e a vitrine.
+  assert.deepEqual(CTAS.vitrine, { principal: 'ACHADOS DO GARIMPA', apoio: 'link na bio' });
+
+  const textos = textosDoStory({ atual: 79, antigo: null, desconto: null }, 'vitrine');
+  assert.equal(textos.principal, 'ACHADOS DO GARIMPA');
+  assert.equal(textos.preco, 'R$ 79');
+
+  // Os outros destinos nao podem ter mudado.
+  assert.equal(CTAS.grupo.principal, 'ENTRE NO GRUPO');
+  assert.equal(CTAS.oferta.principal, 'LINK NA BIO');
+});

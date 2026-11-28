@@ -109,3 +109,21 @@ test('CA-4: vitrine sem produto confirmado → story bloqueado, grupo segue', ()
   assert.equal(r.motivo, 'vitrine-sem-produto');
   // A oferta NAO e descartada: quem decide o envio e o app.js (que usa a vitrine propria)
 });
+
+/* ===== FEAT-025: cupom sem produto (caso real de 28/11) ===== */
+
+test('CA-1: o cupom generico do Meli e reconhecido como cupom sem produto', () => {
+  // Texto real que passava batido e publicava um produto aleatorio.
+  // 'acima' (5) e 'limite' (6) contavam como nome de produto no filtro antigo.
+  assert.equal(
+    pareceCupomSemProduto('Novo cupom no Meli. 10% OFF, acima de R$ 79, Limite de R$ 30.'),
+    true,
+  );
+  assert.equal(pareceCupomSemProduto('CUPOM 50 OFF'), true);
+  assert.equal(pareceCupomSemProduto('Use o cupom BLACK10 e ganhe desconto'), true);
+});
+
+test('CA-2: cupom que CITA produto continua passando', () => {
+  assert.equal(pareceCupomSemProduto('Air fryer Mondial com cupom'), false);
+  assert.equal(pareceCupomSemProduto('Cupom de 20% em relogio Casio'), false);
+});

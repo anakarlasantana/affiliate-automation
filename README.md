@@ -96,6 +96,23 @@ Na primeira execução:
 > Pesquisa detalhada por loja (formatos de link, parâmetros de rastreamento,
 > lacunas adiadas e como revalidar): [`docs/links-afiliados-por-loja.md`](docs/links-afiliados-por-loja.md).
 
+
+### Cupom sem produto vai para a vitrine
+
+Oferta que **só anuncia promoção** (`Novo cupom no Meli. 10% OFF, acima de R$ 79`) não tem produto
+para linkar. Em vez de publicar o item que o mergulhador achou dentro da vitrine de terceiro —
+que não tem relação com o cupom — o sistema manda o seguidor para **a sua vitrine**:
+
+| | Produto normal | Cupom sem produto |
+|---|---|---|
+| Link | produto com `matt_tool` | `mercadolivre.com.br/social/<MELI_SOCIAL_ID>` |
+| `/go/<chave>` | produto | vitrine |
+| CTA do story | `ENTRE NO GRUPO` / `LINK NA BIO` | **`ACHADOS DO GARIMPA`** |
+| Sem credencial | loja inativa | descarta (`cupom-sem-vitrine`) |
+
+`MELI_SOCIAL_ID` é o id da sua vitrine. Sem ele, cupom genérico **não é publicado** — melhor não
+postar do que mandar o seguidor a um produto aleatório.
+
 ### Onde pegar cada credencial
 
 Nenhuma dessas chaves é criada pelo sistema: são códigos **pessoais** emitidos pelo programa de

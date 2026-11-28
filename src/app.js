@@ -72,7 +72,11 @@ import {
 } from "./instancia.js";
 import { resolverPreco } from "./midia/preco.js";
 import { linhaDaFoto } from "./midia/cascata-foto.js";
-import { avaliarOfertaParaStory, textoCitaProduto } from "./midia/bloqueio-oferta.js";
+import {
+  avaliarOfertaParaStory,
+  pareceCupomSemProduto,
+  textoCitaProduto,
+} from "./midia/bloqueio-oferta.js";
 // FEAT-023: vigia de travamento + recarga da pagina (Plano B — sem reiniciar).
 import {
   detectarTravamento,
@@ -616,15 +620,40 @@ async function processarOferta(
         veioDeVitrine,
         preco: precoResolvido?.atual ?? null,
       });
-      // FEAT-022: vitrine de terceiro cujo produto nao casa com o texto ->
-      // o link de produto seria ALEATORIO. Usa a vitrine propria.
       // (`linkFinal` vem de fora deste try: e' usado la embaixo no enfileiramento)
       let origemDoLink = "produto";
-      if (veioDeVitrine && !textoCitaProduto(mensagemFinal, tituloProduto)) {
+      let destinoDoCatalogo = null;
+
+      // FEAT-025: cupom SEM produto. O texto so anuncia a promocao ("novo cupom
+      // no Meli, 10% OFF acima de R$ 79"), mas o mergulhador extraiu um produto
+      // qualquer da vitrine de terceiro — publicar aquele link era um post FAKE:
+      // o seguidor clicava esperando o cupom e caia numa fritadeira. Aqui o link
+      // vira a NOSSA vitrine e o criativo ganha CTA proprio.
+      const cupomSemProduto = pareceCupomSemProduto(mensagemFinal);
+      if (cupomSemProduto) {
+        const daVitrine = linkDaVitrinePropria();
+        if (!daVitrine) {
+          console.warn(
+            "   ⛔ cupom-sem-vitrine: sem MELI_SOCIAL_ID — oferta NAO publicada (o produto do link seria aleatorio)",
+          );
+          return;
+        }
+        linkFinal = daVitrine;
+        origemDoLink = "vitrine-cupom";
+        destinoDoCatalogo = "vitrine";
+        console.log(
+          "   ↪ cupom sem produto → link da vitrine do garimpa (evita produto aleatorio)",
+        );
+      }
+
+      // FEAT-022: vitrine de terceiro cujo produto nao casa com o texto ->
+      // o link de produto seria ALEATORIO. Usa a vitrine propria.
+      if (!cupomSemProduto && veioDeVitrine && !textoCitaProduto(mensagemFinal, tituloProduto)) {
         const daVitrine = linkDaVitrinePropria();
         if (daVitrine) {
           linkFinal = daVitrine;
           origemDoLink = "vitrine-propria";
+          destinoDoCatalogo = "vitrine";
           console.log(
             `   ↪ link da vitrine propria (produto do link nao casa com o texto)`
           );
@@ -643,11 +672,16 @@ async function processarOferta(
       if (avaliacao.story) {
         const registro = await registrarOferta({
           chave: chaveAcervo,
-          link: meuLink,
+          // FEAT-025: `linkFinal` (nao `meuLink`) — no cupom sem produto ele e a
+          // vitrine do garimpa. Sem isso o /go/<chave> mandaria o seguidor para o
+          // produto aleatorio mesmo com a mensagem apontando certo.
+          link: linkFinal || meuLink,
           preco: precoResolvido?.atual ?? null,
           titulo: tituloProduto,
           imagemBase64,
           placeholder: origemFoto === 'placeholder',
+          // FEAT-025: cupom sem produto -> CTA da vitrine no criativo.
+          destino: destinoDoCatalogo,
         });
         // Silencioso nos motivos esperados (`sem-chave`, `sem-foto`, `sem-preco`):
         // são rotina em loja genérica e em oferta sem preço. Só o sucesso loga.

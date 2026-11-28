@@ -7,6 +7,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { linkDaVitrinePropria } from '../src/affiliates/mercadolivre.js';
 import { textoCitaProduto } from '../src/midia/bloqueio-oferta.js';
@@ -57,4 +59,74 @@ test('CA-5: a funcao e pura e nao depende de rede', () => {
   const a = linkDaVitrinePropria({ affiliateId: AFF, socialId: SOCIAL });
   const b = linkDaVitrinePropria({ affiliateId: AFF, socialId: SOCIAL });
   assert.equal(a, b);
+});
+
+/* ===== FEAT-025: cupom sem produto aponta para a vitrine ===== */
+
+test('CA-3: cupom sem produto usa a vitrine propria, nunca o produto extraido', () => {
+  const doCupom = { socialId: 'jn20260202092403', affiliateId: '20619494', aplicar: (u) => u };
+  const link = linkDaVitrinePropria(doCupom);
+
+  assert.ok(link, 'com as duas credenciais a vitrine e montada');
+  assert.match(link, /mercadolivre\.com\.br\/social\/jn20260202092403/);
+  // Nao pode ser URL de produto: o defeito era publicar um MLB aleatorio.
+  assert.doesNotMatch(link, /MLB-?\d+/);
+  assert.doesNotMatch(link, /\/p\/MLB/);
+});
+
+test('CA-4: sem MELI_SOCIAL_ID o cupom e descartado (sem link sem rastreio)', () => {
+  assert.equal(linkDaVitrinePropria({ socialId: '', affiliateId: '20619494' }), null);
+  assert.equal(linkDaVitrinePropria({ socialId: 'jn1', affiliateId: '' }), null);
+});
+
+test('CA-6: o .env.example documenta MELI_SOCIAL_ID como destino do cupom', () => {
+  const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const env = fs.readFileSync(path.join(raiz, '.env.example'), 'utf8');
+  assert.match(env, /MELI_SOCIAL_ID/);
+  assert.match(env, /cupom/i, 'o comentario deve explicar o papel no cupom sem produto');
+});
+
+test('CA-7: o /go do cupom grava a vitrine, nao o produto aleatorio', async () => {
+  // Fluxo real: app.js chama registrarOferta({ link: linkFinal || meuLink }).
+  // No cupom sem produto `linkFinal` e a vitrine; sem esta troca o link curto
+  // levava ao produto que o mergulhador achou -- o "post fake" de 28/11.
+  const { registrarOferta } = await import('../src/oferta.js');
+  const { carregarDestinos } = await import('../src/redirecionador.js');
+  const os = await import('node:os');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'go-cupom-'));
+  try {
+    const vitrine = 'https://www.mercadolivre.com.br/social/jn20260202092403?matt_tool=20619494';
+    const produto = 'https://produto.mercadolivre.com.br/MLB-4032179193-_JM?matt_tool=20619494';
+
+    await registrarOferta({
+      chave: 'meli-MLB4032179193',
+      link: vitrine, // <- o que o app passa para cupom (linkFinal)
+      preco: 79,
+      titulo: 'Novo cupom no Meli',
+      imagemBase64: null,
+      deps: { midiaDir: path.join(dir, 'midia'), dataDir: dir },
+    });
+
+    const destinos = carregarDestinos(path.join(dir, 'go-destinos.json'));
+    assert.equal(destinos['meli-MLB4032179193'], vitrine, 'o /go deve apontar para a vitrine');
+    assert.notEqual(destinos['meli-MLB4032179193'], produto, 'nunca para o produto aleatorio');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CA-7: o app.js passa linkFinal (e nao meuLink) para o registrarOferta', () => {
+  // O teste anterior prova o redirecionador; este prova a LIGACAO no app.
+  // Sem ela, o /go do cupom continuava caindo no produto aleatorio.
+  const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const fonte = fs.readFileSync(path.join(raiz, 'src', 'app.js'), 'utf8');
+
+  const bloco = fonte.match(/const registro = await registrarOferta\(\{[\s\S]*?\}\);/);
+  assert.ok(bloco, 'chamada de registrarOferta nao encontrada em app.js');
+  assert.match(
+    bloco[0],
+    /link:\s*linkFinal\s*\|\|\s*meuLink/,
+    'registrarOferta deve receber linkFinal (vitrine no cupom), nao apenas meuLink',
+  );
 });

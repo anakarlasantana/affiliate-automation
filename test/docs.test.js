@@ -116,3 +116,13 @@ test('CA-7: o README ensina onde obter cada credencial de loja', () => {
   }
   assert.match(readme, /Onde pegar cada credencial/);
 });
+
+test('CA-8 (FEAT-025): a documentação explica o cupom sem produto', () => {
+  const readme = fs.readFileSync(path.join(RAIZ, 'README.md'), 'utf8');
+  const porLoja = fs.readFileSync(path.join(RAIZ, 'docs', 'links-afiliados-por-loja.md'), 'utf8');
+
+  assert.match(readme, /Cupom sem produto/i, 'README deve ter a secao');
+  assert.match(readme, /MELI_SOCIAL_ID/, 'a secao precisa dizer qual credencial manda o cupom');
+  assert.match(porLoja, /Cupom sem produto/i, 'a doc por loja deve explicar o caso');
+  assert.match(porLoja, /cupom-sem-vitrine/, 'o motivo do descarte deve estar documentado');
+});
