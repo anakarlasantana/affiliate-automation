@@ -72,7 +72,7 @@ import {
 } from "./instancia.js";
 import { resolverPreco } from "./midia/preco.js";
 import { linhaDaFoto } from "./midia/cascata-foto.js";
-import { avaliarOfertaParaStory } from "./midia/bloqueio-oferta.js";
+import { avaliarOfertaParaStory, textoCitaProduto } from "./midia/bloqueio-oferta.js";
 // FEAT-023: vigia de travamento + recarga da pagina (Plano B — sem reiniciar).
 import {
   detectarTravamento,
@@ -599,6 +599,12 @@ async function processarOferta(
           ` · fonte: ${pagina?.preco ? "página" : "texto/API"}`,
       );
     }
+    // FEAT-022: link que de fato vai no WhatsApp. Declarado FORA do `try` do
+    // registro porque e usado la embaixo, no enfileiramento: dentro do try o
+    // `let` morria no fim do bloco e toda oferta estourava
+    // "linkFinal is not defined" (o erro caia no catch e a oferta era perdida).
+    let linkFinal = meuLink;
+
     // Registra a oferta para o Instagram (FEAT-009): link curto sempre, mídia
     // composta só com foto real. Falha aqui NUNCA derruba o envio no WhatsApp.
     try {
@@ -612,7 +618,7 @@ async function processarOferta(
       });
       // FEAT-022: vitrine de terceiro cujo produto nao casa com o texto ->
       // o link de produto seria ALEATORIO. Usa a vitrine propria.
-      let linkFinal = meuLink;
+      // (`linkFinal` vem de fora deste try: e' usado la embaixo no enfileiramento)
       let origemDoLink = "produto";
       if (veioDeVitrine && !textoCitaProduto(mensagemFinal, tituloProduto)) {
         const daVitrine = linkDaVitrinePropria();
