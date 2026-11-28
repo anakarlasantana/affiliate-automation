@@ -73,6 +73,13 @@ import {
 import { resolverPreco } from "./midia/preco.js";
 import { linhaDaFoto } from "./midia/cascata-foto.js";
 import { avaliarOfertaParaStory } from "./midia/bloqueio-oferta.js";
+// FEAT-023: vigia de travamento + recarga da pagina (Plano B — sem reiniciar).
+import {
+  detectarTravamento,
+  limparCacheDoPerfil,
+  planejarRecuperacao,
+  recarregarPagina,
+} from "./whatsapp/resiliencia.js";
 import { linkDaVitrinePropria } from "./affiliates/mercadolivre.js";
 import { baixarMidiaForaDoNavegador, metadadosNaPagina } from "./whatsapp/midia-node.js";
 import { idDaOferta, linhaDeFluxo, motivoInvalida, resumoDoFluxo } from "./midia/fluxo-log.js";
@@ -88,6 +95,14 @@ const requireWaVersion = createRequire(import.meta.url);
 
 /** Perfil do Chrome desta sessão — caminho ABSOLUTO (config), não relativo ao cwd. */
 const PERFIL_CHROME = path.join(TOKENS_DIR, config.whatsapp.sessao);
+
+/**
+ * FEAT-023: porta CDP do Chromium do WhatsApp. O app anexa nela para recarregar
+ * a pagina quando o `create()` trava, sem matar o processo nem perder a sessao.
+ * Configuravel por WPP_CDP_PORT; 0 desliga (volta a so logar o travamento).
+ */
+const PORTA_CDP = Math.max(0, parseInt(process.env.WPP_CDP_PORT ?? "9223", 10));
+
 
 /** Cliente vivo do WhatsApp, para encerramento limpo. */
 let wppClientGlobal = null;
@@ -906,6 +921,10 @@ async function criarClienteWhatsApp(chave) {
     folderNameToken: TOKENS_DIR,
     puppeteerOptions: {
       userDataDir: PERFIL_CHROME,
+      // FEAT-023: porta de debug fixa do próprio Chromium que o wppconnect abre.
+      // Sem isso, quando o create() trava (pagina viva, handshake incompleto) não
+      // há como anexar e recarregar a página — só restaria matar o processo.
+      args: [`--remote-debugging-port=${PORTA_CDP}`],
       // Timeout de protocolo maior: downloadMedia de fotos grandes estourava
       // "Runtime.callFunctionOn timed out" sob carga do Chromium.
       protocolTimeout: 120000,
@@ -975,13 +994,97 @@ async function conectarWhatsAppComRetry() {
       // no meio do ruido de debug).
       const inicioCreate = Date.now();
       const inicioEstado = Date.now();
+      // FEAT-023: vigia de travamento. Antes ele so logava; agora, ao passar do
+      // limite (WPP_TRAVAMENTO_SEG, default 90s) no MESMO estado, tenta
+      // recarregar a pagina (preserva processo e tokens), depois limpa cache,
+      // depois reconecta — e so pede QR novo se tudo falhar.
+      const limiteTravamento = config.whatsapp.travamentoSeg || 0;
+      const plano = { tentativa: 0, ultimaEm: 0, recarregadas: 0, cacheLimpo: false };
+      const INTERVALO_VIGIA_MS = 30_000;
+
+      /**
+       * FEAT-023: obtem a pagina viva. Prioridade:
+       *   1. `globalThis.__waPage` — preenchido assim que o client existe;
+       *   2. reconexao CDP no browser que o wppconnect abriu (browserWS).
+       * Sem pagina, o reload nao acontece e o plano segue para limpar o cache.
+       */
+      const obterPagina = async () => {
+        if (globalThis.__waPage) return globalThis.__waPage;
+        if (!PORTA_CDP) return null;
+        try {
+          const { default: pptr } = await import("puppeteer-core");
+          const browser = await pptr.connect({
+            browserURL: `http://127.0.0.1:${PORTA_CDP}`,
+            protocolTimeout: 60_000,
+          });
+          const paginas = await browser.pages();
+          const alvo =
+            paginas.find((p) => String(p.url() || "").includes("web.whatsapp.com")) || paginas[0];
+          if (alvo) globalThis.__waPage = alvo;
+          return alvo || null;
+        } catch (err) {
+          console.warn(`   [wa] nao consegui anexar ao Chromium (porta ${PORTA_CDP}): ${err?.message || err}`);
+          return null;
+        }
+      };
+
       const vigia = setInterval(() => {
         const st = globalThis.__waUltimoStatus || "?";
         const desde = globalThis.__waStatusEm || inicioEstado;
+        const diagnostico = detectarTravamento({
+          estado: st,
+          desde,
+          agora: Date.now(),
+          limiteSeg: limiteTravamento,
+        });
         console.log(
-          `   [wa] create pendurado ha ${Math.round((Date.now() - inicioCreate) / 1000)}s · ultimo estado=${st} (ha ${Math.round((Date.now() - desde) / 1000)}s)`
+          `   [wa] create pendurado ha ${Math.round((Date.now() - inicioCreate) / 1000)}s · ultimo estado=${st} (ha ${diagnostico.segundos}s)`,
         );
-      }, 30_000);
+        if (!diagnostico.travado) return;
+
+        // Nao age duas vezes no mesmo ciclo de estado: espera o proximo marco.
+        if (plano.ultimaEm >= desde) return;
+        plano.ultimaEm = desde;
+        plano.tentativa += 1;
+
+        const { acao } = planejarRecuperacao({
+          tentativa: plano.tentativa,
+          limite: config.whatsapp.tentativas,
+        });
+
+        if (acao === "reload-pagina") {
+          console.warn(
+            `🩹 [wa] TRAVAMENTO: ${diagnostico.segundos}s no estado "${st}" — recarregando a pagina (tentativa ${plano.tentativa})`,
+          );
+          obterPagina()
+            .then((page) => recarregarPagina(page, { timeoutMs: 60_000 }))
+            .then((r) => {
+              plano.recarregadas += 1;
+              if (r.ok) {
+                console.log("   [wa] pagina recarregada — aguardando novo estado do WhatsApp Web");
+              } else {
+                console.warn(`   [wa] reload nao aplicado (${r.motivo}) — o proximo ciclo limpa o cache`);
+              }
+            })
+            .catch(() => {});
+          return;
+        }
+
+        if (acao === "limpar-cache") {
+          if (plano.cacheLimpo) return;
+          plano.cacheLimpo = true;
+          const r = limparCacheDoPerfil(PERFIL_CHROME);
+          console.warn(
+            `🧹 [wa] ainda travado — cache limpo (${r.apagados.length} pastas) preservando Cookies/Local Storage/IndexedDB`,
+          );
+          return;
+        }
+
+        // reconectar / precisa-qr: deixa o create falhar e o retry cuidar.
+        console.warn(
+          `⚠️  [wa] travamento persiste (tentativa ${plano.tentativa}/${config.whatsapp.tentativas}) — acao=${acao}`,
+        );
+      }, INTERVALO_VIGIA_MS);
       if (typeof vigia.unref === "function") vigia.unref();
       let client;
       try {

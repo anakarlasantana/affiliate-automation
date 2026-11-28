@@ -261,6 +261,15 @@ const config = {
     /** Tentativas de conexao antes de desistir */
     tentativas: Math.max(1, parseInt(process.env.WPP_TENTATIVAS || '3', 10)),
     /**
+     * FEAT-023: segundos no MESMO estado (isLogged/MAIN...) ate considerar
+     * travamento. Caso real de 28/11: 420s em `isLogged` com a pagina viva
+     * (o `Auto close` decrementando) — a conexao nunca completava. Ao passar do
+     * limite o app recarrega a pagina (preserva processo e tokens), depois limpa
+     * o cache, depois reconecta, e so pede QR novo se tudo falhar.
+     * 0 desliga a vigia (mantem o comportamento antigo).
+     */
+    travamentoSeg: Math.max(0, parseInt(process.env.WPP_TRAVAMENTO_SEG ?? '90', 10)),
+    /**
      * Modo diagnostico de midia (DIAG_MIDIA=1): o app conecta, escuta e
      * enfileira normalmente, mas NUNCA envia — e imprime o payload cru de cada
      * mensagem com foto (`body` / `mediaData.preview` / `downloadMedia` com
