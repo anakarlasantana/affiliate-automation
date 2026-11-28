@@ -45,7 +45,30 @@ async function linhasDoInstagram() {
 /** Caminho absoluto (config): funciona mesmo rodando de outro diretorio. */
 const caminho = path.join(DATA_DIR, 'fila-status.json');
 
+/**
+ * O .env foi carregado?
+ *
+ * POR QUE: o `dotenv` resolve o caminho pelo CWD. Rodando `npm run status`
+ * fora de /opt/affiliate-automation (ex.: via `sudo -u affiliate npm run status`
+ * sem `cd`), nada e carregado -- e o relatorio passa a mostrar "Lojas ATIVAS:
+ * nenhuma", todas as credenciais faltando e quota indisponivel, como se a
+ * configuracao estivesse quebrada.
+ *
+ * @returns {boolean}
+ */
+function envCarregado() {
+  // Qualquer credencial de loja no config indica que o .env foi lido.
+  return Boolean(
+    config?.afiliados?.mercadolivre?.affiliateId ||
+      config?.afiliados?.shopee?.appId ||
+      config?.instagram?.token,
+  );
+}
+
 function mostrarLojasSemCredencial() {
+  if (!envCarregado()) {
+    console.log('   AVISO: .env NAO carregado - rode de dentro do projeto (cd /opt/affiliate-automation); os numeros de loja/quota acima podem estar errados.');
+  }
   const lojas = resumoLojas();
   const ativas = lojas.filter((l) => l.ativa);
   const inativas = lojas.filter((l) => !l.ativa);
