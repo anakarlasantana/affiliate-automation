@@ -263,9 +263,12 @@ test('limite diário do acervo recusa novas publicações (CA-5)', async () => {
   await comAcervo(async (midiaDir) => {
     registrarNoAcervo(midiaDir, 'k', REGISTRO);
 
+    // `limiteDia` e injetado de proposito: sem isso o teste dependia do
+    // MAX_STORIES_DIA do ambiente e quebrava onde o teto estava desligado (0),
+    // seguindo para a publicacao real e tomando HTTP 400 do Instagram.
     const r = await publicarDoAcervo({
       chave: 'k',
-      deps: DEPS_OK(midiaDir, { publicadosHoje: 9999 }),
+      deps: DEPS_OK(midiaDir, { publicadosHoje: 9999, limiteDia: 12 }),
     });
 
     assert.equal(r.motivo, MOTIVOS_PUBLICACAO.LIMITE);

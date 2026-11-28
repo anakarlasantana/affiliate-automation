@@ -90,7 +90,7 @@ export async function publicarDoAcervo({ chave, preco, deps = {} } = {}) {
   // O post (l. 172) e o reel (l. 227) ja filtravam; so o story ficou de fora.
   const publicadosHoje =
     deps.publicadosHoje ?? contarPublicacoesDoDia(midiaDir, desde, 'story');
-  const limiteDia = config.publicacao.maxStoriesDia;
+  const limiteDia = deps.limiteDia ?? config.publicacao.maxStoriesDia;
 
   const conferido = conferirPublicacao({
     registro,
