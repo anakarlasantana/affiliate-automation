@@ -113,6 +113,48 @@ Em aberto hoje:
 - **DT-004** — `app.js` sem teste de integração (o bug de TDZ passou por 181 testes).
 - **DT-005** — 22 stories em quarentena sem foto original (decisão: apagar ou manter).
 
+
+## Conexão do WhatsApp: resiliência (FEAT-023 / FEAT-024)
+
+O `create()` do wppconnect, na VPS, às vezes fica parado em `isLogged` com a página **viva**
+(`Auto close` decrementando) e nunca chega a `inChat`. O sintoma no log:
+
+```
+[wa] create pendurado ha 120s · ultimo estado=isLogged (ha 116s)
+```
+
+O que acontece a cada 30 s de vigia (`src/whatsapp/resiliencia.js`):
+
+```
+criarClienteWhatsApp()            Chromium sobe com --remote-debugging-port=$WPP_CDP_PORT
+  └─ vigia de estado (30 s)
+       └─ detectarTravamento({ estado, desde, agora, limiteSeg: WPP_TRAVAMENTO_SEG })
+            └─ travado?
+                 ├─ 1. obterPagina() via CDP -> recarregarPagina()   (processo e sessão intactos)
+                 ├─ 2. limparCacheDoPerfil()                        (só caches: Cookies/LS/IDB ficam)
+                 ├─ 3. reconectar (o retry do create)
+                 └─ 4. precisa-qr -> exit(1) -> systemd religa
+```
+
+**Por que via CDP:** o `create()` do wppconnect 2.4.7 não expõe a `page` durante o próprio boot.
+Sem a porta de debug, o único caminho seria matar o processo — exatamente o que se quer evitar.
+A porta escuta **só em `127.0.0.1`** (o CDP não tem autenticação).
+
+**Armadilha que já custou 3 ofertas (FEAT-024):** o `puppeteer-core.connect()` abre uma
+**segunda** conexão, com `protocolTimeout` próprio. Como o `downloadMedia` roda na página obtida
+por esse anexo, vale o **menor** timeout. Com `120000` no launch e `60000` no anexo, toda foto
+grande falhava com `Runtime.callFunctionOn timed out`. Hoje há uma fonte única:
+`config.whatsapp.protocolTimeoutMs` (`WPP_PROTOCOL_TIMEOUT`, padrão 120 s) — e o teste CA-5
+recusa qualquer `protocolTimeout` literal.
+
+**Prova em produção (28/11):** duas recuperações automáticas, ~15 s cada, sem QR:
+
+```
+17:30:49  🩹 TRAVAMENTO: 116s em "isLogged" — recarregando (tentativa 1)
+17:30:50     pagina recarregada
+17:31:05  ✅ WhatsApp conectado na tentativa 1/3
+```
+
 ## Fluxo do Instagram (FEAT-011 a FEAT-014)
 
 ```

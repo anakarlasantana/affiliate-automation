@@ -96,6 +96,27 @@ Na primeira execução:
 > Pesquisa detalhada por loja (formatos de link, parâmetros de rastreamento,
 > lacunas adiadas e como revalidar): [`docs/links-afiliados-por-loja.md`](docs/links-afiliados-por-loja.md).
 
+### Onde pegar cada credencial
+
+Nenhuma dessas chaves é criada pelo sistema: são códigos **pessoais** emitidos pelo programa de
+afiliados de cada loja. Enquanto a variável estiver vazia, a loja fica **INATIVA** e a oferta é
+descartada antes de baixar HTML/imagem — nunca se publica link sem o seu rastreio.
+
+| Loja | Variável | Onde obter |
+|---|---|---|
+| Mercado Livre | `MELI_AFFILIATE_ID`, `MELI_SOCIAL_ID` | Mercado Livre Afiliados e Criadores → *Ferramentas* → ID de afiliado / ID social |
+| Amazon | `AMAZON_TAG` | Amazon Associados → *ID de rastreamento* (ex.: `seunome-20`) |
+| Shopee | `SHOPEE_APP_ID`, `SHOPEE_SECRET`, `SHOPEE_SUB_ID` | Shopee Affiliate Open API → *Credenciais* (o `SUB_ID` é só uma etiqueta sua, ex.: `hi-cleo`) |
+| Magalu | `MAGALU_STORE_ID` | Magalu Parceiro → nome da sua loja em `magazinevoce.com.br/magazine<LOJA>` |
+| Shein | `SHEIN_AFFILIATE_ID` | Shein Affiliate Program → *Affiliate ID* |
+| TikTok Shop | `TIKTOKSHOP_AFFILIATE_ID` | TikTok Shop Affiliate → *Affiliate ID* |
+
+Conferir o que está ativo **sem abrir o WhatsApp**:
+
+```bash
+npm run status        # mostra Lojas ATIVAS e a lista do que FALTA, com o nome da variável
+```
+
 ## Perfil da Loja (ajustar/adicionar loja sem mexer no pipeline)
 
 ```js
@@ -365,6 +386,13 @@ MAX_ENVIOS_DIA=150                           # limite diário anti-ban (0 = sem 
 SHOPEE_SUB_ID=hi-cleo                        # marca d'água dos short links da Shopee
 FONTES_FOTO_SOMENTE_SITE=whatsapp:12036...@g.us  # fontes cuja foto da mensagem é IGNORADA
 
+# ---- Resiliência do boot do WhatsApp (FEAT-023 / FEAT-024) ----
+WPP_TENTATIVAS=3                             # tentativas de conexão antes de desistir (1 = teste)
+WPP_TRAVAMENTO_SEG=90                        # segundos no MESMO estado até considerar travamento (0 = desliga)
+WPP_CDP_PORT=9223                            # porta CDP (só 127.0.0.1) usada para recarregar a página (0 = desliga)
+WPP_PROTOCOL_TIMEOUT=120                     # segundos de CADA chamada ao Chromium (piso 10)
+WPP_DEVICE_SYNC_TIMEOUT=900                  # espera da sincronização com backlog
+
 # ---- Instagram ----
 IG_USER_ID=178414...                         # id numérico da conta profissional
 IG_ACCESS_TOKEN=...                          # token de Usuário do Sistema (não expira)
@@ -385,6 +413,37 @@ MIDIA_DIR=                                   # vazio = data/midia
 ```
 
 > ⚠️  `MEU_GRUPO_LINK` deve ser o **link de convite** (WhatsApp → seu grupo → "Convidar via link"), **não** o ID interno `@g.us`.
+
+## Quando o WhatsApp Web trava no boot (FEAT-023 / FEAT-024)
+
+Na VPS o `create()` do wppconnect às vezes fica parado em `isLogged` com a página **viva** (o
+`Auto close` continua decrementando) e nunca chega a `inChat`. Antes isso só terminava em
+`exit(1)`: systemd religava, a sessão era perdida e pedia QR de novo.
+
+Agora o app **recarrega a própria página** e segue vivo:
+
+```
+17:30:49  🩹 [wa] TRAVAMENTO: 116s no estado "isLogged" — recarregando a pagina (tentativa 1)
+17:30:50     [wa] pagina recarregada — aguardando novo estado do WhatsApp Web
+17:31:05  ✅ WhatsApp conectado na tentativa 1/3.        <- 15s, sem QR, processo vivo
+```
+
+Escada de recuperação (custo crescente, cada degrau só roda se o anterior falhar):
+
+| # | Ação | O que preserva |
+|---|---|---|
+| 1 | **recarrega a página** (via CDP) | processo, `tokens/`, sessão |
+| 2 | limpa **cache** do Chromium | `Cookies`, `Local Storage`, `IndexedDB` |
+| 3 | reconecta | a sessão em `tokens/` |
+| 4 | pede QR novo | — (último recurso, exige humano) |
+
+Como funciona: o Chromium sobe com `--remote-debugging-port=$WPP_CDP_PORT` (escutando só em
+`127.0.0.1`), e o app se anexa por CDP para recarregar. O `WPP_PROTOCOL_TIMEOUT` vale para o
+**launch e para o anexo** — quando os dois divergiam, fotos grandes falhavam com
+`Runtime.callFunctionOn timed out`.
+
+Para ver acontecendo: `sudo journalctl -u affiliate-automation -f | grep -E "TRAVAMENTO|recarregad"`.
+Para desligar: `WPP_TRAVAMENTO_SEG=0` (volta ao comportamento antigo).
 
 ## Estrutura
 

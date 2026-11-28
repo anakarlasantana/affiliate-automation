@@ -5,6 +5,53 @@
 > especificação oficial permanente: formatos de link mudam — revalide com os
 > comandos da seção final quando for mexer em alguma loja.
 
+## Estado em produção (verificado em 28/11/2026)
+
+Leitura do `.env` da VPS e dos logs do dia — retrato de **o que está ativo de fato**, que costuma
+divergir do pretendido: a linha existe no `.env`, mas sem valor.
+
+| Loja | Variável | Estado real | Efeito observado |
+|---|---|---|---|
+| **Mercado Livre** | `MELI_AFFILIATE_ID` (8) + `MELI_SOCIAL_ID` (16) | ✅ **ATIVA** | converteu, enfileirou, enviou no WhatsApp e publicou story |
+| **Shopee** | `SHOPEE_APP_ID` (11) + `SHOPEE_SECRET` | ✅ ATIVA | — |
+| **Shopee** | `SHOPEE_SUB_ID` | ⚠️ **vazia** | `subIds` é omitido (fora do contrato da API) — link sai sem marca d'água |
+| **Magalu** | `MAGALU_STORE_ID` (10) | ✅ ATIVA | — |
+| **Amazon** | `AMAZON_TAG` | ❌ **vazia** | toda oferta Amazon descartada |
+| **Shein** | `SHEIN_AFFILIATE_ID` | ❌ vazia | loja INATIVA |
+| **TikTok Shop** | `TIKTOKSHOP_AFFILIATE_ID` | ❌ vazia | loja INATIVA |
+
+> **Amazon vazia não é bug** — o app faz o certo ao descartar. O log mostra
+> `⏳ [Amazon] ignorada — falta AMAZON_TAG no .env` e, no fim,
+> `↷ Nenhum link de produto utilizavel na mensagem — ignorando.`
+>
+> Como não confundir "linha existe" com "credencial preenchida": `npm run status` lista as
+> **Lojas ATIVAS** e, separadamente, as que **FALTAM**, com o nome da variável.
+
+### Diagnóstico rápido de "por que não postou?"
+
+O pipeline loga **um veredito por link tentado**. A ordem conta a história:
+
+```
+↳ URL limpa: <url>                    o link foi desencurtado
+↳ Página intermediária (...)          vitrine/social: vai mergulhar na página
+↳ Produto extraído: <url>             achou o produto dentro dela
+↳ [MercadoLivre] Meu link: <url>      conversão OK
+📥 Enfileirado (posicao 1)            entrou na fila anti-ban
+🖼️  Imagem enviada via base64         WHATSAPP
+✅ [ig] Publicado [story] · mediaId   INSTAGRAM
+```
+
+Se parar antes do `Enfileirado`, o motivo está numa destas linhas:
+
+| Mensagem | Significado |
+|---|---|
+| `⏳ [Loja] ignorada — falta X no .env` | credencial vazia/ausente |
+| `↷ Sem conversao de afiliado para <host>` | domínio sem provider (nike, promobit, encurtador próprio) |
+| `↷ Não é link de produto (perfil/vitrine/landing/convite)` | página que não é produto |
+| `↳ Produto já divulgado (<chave>)` | dedup — já foi enviado antes |
+| `⚠️ Produto divergente: original X x gerado Y` | o link gerado abria outro produto (proteção) |
+| `↷ Nenhum link de produto utilizavel` | **resumo**: todos os links acima falharam |
+
 ## Método e status de validação
 
 | Loja | Como foi validado |

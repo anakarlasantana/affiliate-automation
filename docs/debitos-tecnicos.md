@@ -156,3 +156,34 @@ qualquer etapa cai na cascata (site → plano B → placeholder), com motivo no 
 ```
 Se aparecer `metadados-incompletos` ou `http-4xx`, a premissa correspondente é falsa
 — e a correção é ajustar o nome do campo (1) ou adicionar o header de auth (2).
+
+---
+
+## DT-011 · Lojas com credencial vazia são descartadas em silêncio útil
+
+**Status:** aberto — depende de obter as credenciais (não é código).
+
+Verificado em 28/11/2026 no `.env` da VPS: as linhas existem, mas **sem valor**.
+
+| Loja | Variável | Estado |
+| :--- | :--- | :--- |
+| Amazon | `AMAZON_TAG` | vazia (`len=0`) |
+| Shopee | `SHOPEE_SUB_ID` | vazia (`len=0`) |
+| Shein | `SHEIN_AFFILIATE_ID` | vazia (`len=0`) |
+| TikTok Shop | `TIKTOKSHOP_AFFILIATE_ID` | vazia (`len=0`) |
+
+**O comportamento está correto:** a loja fica INATIVA e a oferta é descartada antes de baixar
+HTML/imagem (`⏳ [Amazon] ignorada — falta AMAZON_TAG no .env`). Nunca se publica link sem o
+rastreio. O problema é de **configuração**, não de código.
+
+**Por que vira débito de observabilidade:** o sintoma final (`Nenhum link de produto utilizavel`)
+é o mesmo de "link sem provider", e isso já custou tempo de diagnóstico. A linha específica existe,
+mas fica soterrada entre `Exposing`/`Emitting` do wppconnect.
+
+**Como fechar:**
+1. obter as credenciais nos programas de afiliados (tabela em `README.md` § *Onde pegar cada credencial*);
+2. preencher `.env` e reiniciar — a loja liga sozinha, sem deploy;
+3. conferir com `npm run status` (lista ATIVAS x FALTAM).
+
+**Ideia de melhoria (opcional):** um resumo por ciclo — `1 oferta descartada: Amazon (sem AMAZON_TAG)` —
+para o motivo aparecer mesmo com `journalctl` filtrado.

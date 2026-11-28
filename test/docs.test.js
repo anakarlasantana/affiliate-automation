@@ -95,3 +95,24 @@ test('DT-006: a rotação de log está registrada como débito', () => {
   assert.match(debitos, /DT-006/);
   assert.match(debitos, /rota[çc][ãa]o/i);
 });
+
+test('CA-6: as variáveis de resiliência do WhatsApp estão documentadas', () => {
+  const readme = fs.readFileSync(path.join(RAIZ, 'README.md'), 'utf8');
+  const arquitetura = fs.readFileSync(path.join(RAIZ, 'docs', 'harness', 'arquitetura.md'), 'utf8');
+
+  // FEAT-023/024: sem documentar, ninguém sabe como desligar a recarga nem
+  // por que fotos falhavam com "Runtime.callFunctionOn timed out".
+  for (const variavel of ['WPP_TRAVAMENTO_SEG', 'WPP_CDP_PORT', 'WPP_PROTOCOL_TIMEOUT']) {
+    assert.ok(readme.includes(variavel), `README deve citar ${variavel}`);
+  }
+  assert.match(arquitetura, /FEAT-023/, 'arquitetura deve registrar a FEAT-023');
+  assert.match(arquitetura, /FEAT-024/, 'arquitetura deve registrar a FEAT-024');
+});
+
+test('CA-7: o README ensina onde obter cada credencial de loja', () => {
+  const readme = fs.readFileSync(path.join(RAIZ, 'README.md'), 'utf8');
+  for (const v of ['AMAZON_TAG', 'SHEIN_AFFILIATE_ID', 'TIKTOKSHOP_AFFILIATE_ID', 'SHOPEE_SUB_ID']) {
+    assert.ok(readme.includes(v), `README deve citar ${v} em "Onde pegar cada credencial"`);
+  }
+  assert.match(readme, /Onde pegar cada credencial/);
+});
