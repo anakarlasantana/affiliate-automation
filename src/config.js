@@ -270,6 +270,16 @@ const config = {
      */
     travamentoSeg: Math.max(0, parseInt(process.env.WPP_TRAVAMENTO_SEG ?? '90', 10)),
     /**
+     * Timeout do protocolo CDP (ms) usado pelo puppeteer para cada chamada ao
+     * Chromium — inclusive `page.evaluate`, onde roda o `downloadMedia`.
+     *
+     * Fonte UNICA de proposito: antes havia 120000 no `puppeteerOptions` e
+     * 60000 no `pptr.connect()` do anexo CDP (FEAT-023). Como o download usa a
+     * pagina obtida nesse anexo, valia o menor — e na VPS toda foto grande
+     * falhava com "Runtime.callFunctionOn timed out".
+     */
+    protocolTimeoutMs: Math.max(10_000, parseInt(process.env.WPP_PROTOCOL_TIMEOUT || '120', 10) * 1000),
+    /**
      * Modo diagnostico de midia (DIAG_MIDIA=1): o app conecta, escuta e
      * enfileira normalmente, mas NUNCA envia — e imprime o payload cru de cada
      * mensagem com foto (`body` / `mediaData.preview` / `downloadMedia` com

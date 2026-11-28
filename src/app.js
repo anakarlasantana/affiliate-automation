@@ -933,7 +933,7 @@ async function criarClienteWhatsApp(chave) {
       args: [`--remote-debugging-port=${PORTA_CDP}`],
       // Timeout de protocolo maior: downloadMedia de fotos grandes estourava
       // "Runtime.callFunctionOn timed out" sob carga do Chromium.
-      protocolTimeout: 120000,
+      protocolTimeout: config.whatsapp.protocolTimeoutMs,
       ...(chrome ? { executablePath: chrome.caminho } : {}),
     },
     catchQR: (_qr, ascii, tentativa) => {
@@ -1021,7 +1021,10 @@ async function conectarWhatsAppComRetry() {
           const { default: pptr } = await import("puppeteer-core");
           const browser = await pptr.connect({
             browserURL: `http://127.0.0.1:${PORTA_CDP}`,
-            protocolTimeout: 60_000,
+            // MESMO timeout do puppeteerOptions: esta conexao rege o
+            // `page.evaluate` do downloadMedia. Com 60s (antes) toda foto
+            // grande na VPS falhava com "Runtime.callFunctionOn timed out".
+            protocolTimeout: config.whatsapp.protocolTimeoutMs,
           });
           const paginas = await browser.pages();
           const alvo =

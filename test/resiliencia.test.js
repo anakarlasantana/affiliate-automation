@@ -141,3 +141,41 @@ test('CA-4: .env.example documenta WPP_TENTATIVAS, WPP_TRAVAMENTO_SEG e WPP_CDP_
   assert.match(env, /WPP_TRAVAMENTO_SEG=90/);
   assert.match(env, /WPP_CDP_PORT=9223/);
 });
+
+/* ============ CA-5 (FEAT-024): timeout unico para o protocolo CDP ============ */
+
+test('CA-5: launch e anexo CDP usam o MESMO protocolTimeout', () => {
+  const fonte = fs.readFileSync(path.join(RAIZ, 'src', 'app.js'), 'utf8');
+
+  // Regressao de 28/11: o puppeteerOptions tinha 120000 e o pptr.connect()
+  // do anexo CDP tinha 60_000. Como o downloadMedia roda na pagina obtida
+  // pelo anexo, valia o MENOR: toda foto grande falhava na VPS com
+  // "Runtime.callFunctionOn timed out".
+  const literais = fonte.match(/protocolTimeout:\s*(\d[\d_]*)/g) || [];
+  assert.deepEqual(
+    literais,
+    [],
+    `protocolTimeout nao pode ser literal (divergiu antes): ${literais.join(', ')}. ` +
+      'Use config.whatsapp.protocolTimeoutMs nos dois pontos.',
+  );
+
+  const usos = fonte.match(/protocolTimeout:\s*config\.whatsapp\.protocolTimeoutMs/g) || [];
+  assert.ok(
+    usos.length >= 2,
+    `esperados 2 usos (launch + anexo CDP), encontrados ${usos.length}`,
+  );
+});
+
+test('CA-5: config expoe protocolTimeoutMs com padrao de 120s', () => {
+  const fonte = fs.readFileSync(path.join(RAIZ, 'src', 'config.js'), 'utf8');
+  assert.match(
+    fonte,
+    /protocolTimeoutMs:\s*Math\.max\(\s*10_000,\s*parseInt\(process\.env\.WPP_PROTOCOL_TIMEOUT\s*\|\|\s*'120'/,
+    'protocolTimeoutMs deve ter WPP_PROTOCOL_TIMEOUT com padrao 120 e piso de 10s',
+  );
+});
+
+test('CA-5: .env.example documenta WPP_PROTOCOL_TIMEOUT', () => {
+  const env = fs.readFileSync(path.join(RAIZ, '.env.example'), 'utf8');
+  assert.match(env, /WPP_PROTOCOL_TIMEOUT=120/);
+});
