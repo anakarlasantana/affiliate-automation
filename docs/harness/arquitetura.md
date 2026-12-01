@@ -155,6 +155,56 @@ recusa qualquer `protocolTimeout` literal.
 17:31:05  ✅ WhatsApp conectado na tentativa 1/3
 ```
 
+
+## Limites, janelas e revalidação de preço (FEAT-026 / FEAT-027)
+
+### O problema medido
+
+```
+espera mediana entre captura e publicação ... 16,3h   (p90 24,4h)
+chegada ..................................... 147 ofertas/dia
+capacidade (teto) ........................... 100/dia
+```
+
+A fila é FIFO e o preço fica **queimado na imagem** no instante da captura. Publicar isso não é
+"oferta atrasada": é informação errada — e o story ainda vive 24 h no ar depois.
+
+### Fluxo do ciclo
+
+```
+ciclo()
+  ├─ teto efetivo (janelas.js)
+  │    0-7h  -> MAX_STORIES_MADRUGADA (5)      madrugada: menos volume, NÃO pausa
+  │    resto -> MAX_STORIES_DIA (100)
+  ├─ story pendente respeitando OFERTA_TTL_HORAS
+  └─ revalidação (só se REVALIDAR_PRECO e houver fotoOriginal)
+        consulta a loja (timeout 5 s)
+          ├─ falhou/sem preço -> publica + log `preco-nao-verificado`  (fail-open)
+          └─ ok -> decidirRevalidacao()
+                    ≤2%     publica
+                    2–30%   recompor.js refaz a arte com o preço novo
+                    >30%    descarta (`preco-subiu-demais`)
+```
+
+### Por que a foto original passou a ficar no acervo
+
+A original morria junto com a fila do WhatsApp (`DELETE FROM fila_envio`). Sem ela não havia de
+onde recompor. Agora o acervo guarda `fotoOriginal` e **apaga o arquivo depois de publicar** — o
+nome da mídia é o hash da foto, então recompor sobrescreve a composta sem deixar órfão.
+
+### Onde cada regra mora
+
+| Arquivo | Papel |
+| :--- | :--- |
+| `src/publicacao/janelas.js` | `tetoEfetivoDeStories` — puro, hora entra por parâmetro |
+| `src/publicacao/revalidar.js` | `decidirRevalidacao` — puro, os dois preços entram por parâmetro |
+| `src/publicacao/recompor.js` | refaz a arte a partir da original |
+| `src/midia/acervo.js` | guarda/apaga `fotoOriginal` |
+| `src/publicacao/automatica.js` | liga tudo; aceita `deps` para teste sem rede |
+
+O teste de integração (`test/ciclo-revalidacao.test.js`) prova a **ligação** sem tocar em rede nem
+ffmpeg; o `test/fluxo-completo.test.js` prova a **corrente** com ffmpeg real.
+
 ## Fluxo do Instagram (FEAT-011 a FEAT-014)
 
 ```

@@ -187,3 +187,25 @@ mas fica soterrada entre `Exposing`/`Emitting` do wppconnect.
 
 **Ideia de melhoria (opcional):** um resumo por ciclo — `1 oferta descartada: Amazon (sem AMAZON_TAG)` —
 para o motivo aparecer mesmo com `journalctl` filtrado.
+
+---
+
+## DT-012 · Revalidação de preço só cobre o story, e só onde há API
+
+**Status:** aberto — decisão de produto sobre alcance.
+
+A FEAT-026 passou a revalidar o preço **antes de publicar o story**. Duas lacunas ficaram de propósito:
+
+| # | Lacuna | Efeito |
+| :--- | :--- | :--- |
+| 1 | **Post e reel** não são revalidados | só o story tem o preço corrigido; o post do feed pode sair com preço da captura |
+| 2 | A consulta depende de `precoPelaApiDaLoja(loja, chave)` | onde a loja não tem API de preço (ou a credencial está vazia — ver DT-011), cai em `preco-nao-verificado` e publica com o preço da arte |
+
+**O que está garantido:** o fluxo nunca trava por causa disso (`fail-open`), e o motivo fica no log.
+
+**Como medir antes de decidir:** contar quantos ciclos terminam com `preco-nao-verificado` no log.
+Se for raro, a lacuna é aceitável. Se for frequente, vale estender a revalidação ao post
+(que é permanente no perfil — o erro dói mais) ou resolver a credencial da loja.
+
+**Correção, quando priorizada:** o `recompor.js` já sabe refazer a arte com preço novo; falta o
+compositor do feed aceitar o mesmo caminho.
