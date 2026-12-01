@@ -12,7 +12,12 @@
  * As guardas de kill switch, dedup, quota e limite diário continuam em
  * `publicarDoAcervo` (fonte única) — aqui é só o ritmo e a observabilidade.
  */
-import config, { inicioDoDiaOperacional } from '../config.js';
+import config, { horaOperacional, inicioDoDiaOperacional } from '../config.js';
+import { precoPelaApiDaLoja } from '../lojaApi.js';
+import { perfilDeUrl } from '../affiliates/index.js';
+import { tetoEfetivoDeStories } from './janelas.js';
+import { decidirRevalidacao } from './revalidar.js';
+import { recomporStory } from './recompor.js';
 import { carregarAcervo, contarPublicacoesDoDia } from '../midia/acervo.js';
 import { escolherDoCiclo } from './escolha.js';
 import {
@@ -33,14 +38,20 @@ export const PREFIXO = '[ig]';
  * @param {Record<string, {arquivo?:string, criado?:string, publicadoEm?:string}>} acervo
  * @returns {{chave:string, arquivo:string, preco:number, titulo:string}|null}
  */
-export function proximoPendente(acervo = {}, formato = 'story') {
+export function proximoPendente(acervo = {}, formato = 'story', { ttlHoras = 0, agora = Date.now() } = {}) {
+  // FEAT-026: TTL. Com a revalidacao ativa o TTL nao protege mais contra preco
+  // velho — ele evita publicar produto que saiu do ar. 0 desliga.
+  const limite = Number(ttlHoras) > 0 ? Number(agora) - Number(ttlHoras) * 3600_000 : null;
+
   const pendentes = Object.entries(acervo)
     .filter(
       ([, r]) =>
         r &&
         !r.publicadoEm &&
         r.arquivo &&
-        (r.formato || 'story') === formato,
+        (r.formato || 'story') === formato &&
+        // Sem `criado` valido nao da para aferir idade: mantem (legado).
+        (limite === null || !r.criado || Date.parse(r.criado) >= limite),
     )
     .map(([chave, r]) => ({
       chave,
@@ -154,10 +165,11 @@ export function criarPublicadorAutomatico({ cfg = config, avisar = () => {}, dep
       reel: contar(midiaDir, desde, 'reel'),
     };
     const feedAtivo = Boolean(cfg.publicacao.feedAtivo);
+    const opcoesTtl = { ttlHoras: cfg.publicacao.ofertaTtlHoras };
     const pendentes = {
-      story: proximoPendente(acervo, 'story'),
-      post: feedAtivo ? proximoPendente(acervo, 'post') : null,
-      reel: feedAtivo ? proximoPendente(acervo, 'reel') : null,
+      story: proximoPendente(acervo, 'story', opcoesTtl),
+      post: feedAtivo ? proximoPendente(acervo, 'post', opcoesTtl) : null,
+      reel: feedAtivo ? proximoPendente(acervo, 'reel', opcoesTtl) : null,
     };
     avisar(
       `📸 ${PREFIXO} Acervo: story ${doDia.story}/${cfg.publicacao.maxStoriesDia} · ` +
@@ -166,11 +178,21 @@ export function criarPublicadorAutomatico({ cfg = config, avisar = () => {}, dep
     );
 
 
+    // FEAT-026: o teto depende da janela. Na madrugada o volume cai; o canal
+    // NAO pausa — quem compra de madrugada continua sendo atendido.
+    const janela = tetoEfetivoDeStories({
+      hora: horaOperacional(),
+      maxStoriesDia: cfg.publicacao.maxStoriesDia,
+      maxStoriesMadrugada: cfg.publicacao.maxStoriesMadrugada,
+      horasSilencio: cfg.antiban?.horasSilencio,
+    });
+    if (janela.janela === 'madrugada') avisar(`🌙 ${PREFIXO} ${janela.motivo} (teto ${janela.teto})`);
+
     const escolhido = escolherDoCiclo({
       pendentes,
       doDia,
       cfg: {
-        maxStoriesDia: cfg.publicacao.maxStoriesDia,
+        maxStoriesDia: janela.teto,
         maxPostsDia: cfg.publicacao.maxPostsDia,
         maxReelsDia: cfg.publicacao.maxReelsDia,
         storiesPorPost: cfg.publicacao.storiesPorPost,
@@ -209,6 +231,62 @@ export function criarPublicadorAutomatico({ cfg = config, avisar = () => {}, dep
     }
     const kb = Math.round((checagem.bytes || 0) / 1024);
     avisar(`🔎 ${PREFIXO} Preflight ok · health 200 · mídia 200 ${checagem.tipo} ${kb}KB`);
+
+    // FEAT-026: revalida o preco ANTES de gastar a chamada da Meta.
+    // A espera mediana medida foi de 16,3h — publicar o preco da captura seria
+    // entregar informacao errada a quem esta no grupo.
+    if (escolhido.formato === 'story' && cfg.publicacao.revalidarPreco) {
+      const registro = acervo[alvo.chave] || {};
+      const lojaDoLink = perfilDeUrl(registro.link || '')?.loja || null;
+
+      if (!registro.fotoOriginal) {
+        avisar(`↷ ${PREFIXO} sem-original: preco nao pode ser revalidado (oferta antiga)`);
+      } else {
+        let precoAtual = null;
+        try {
+          // Timeout curto: a fila nao pode ficar presa na API da loja.
+          precoAtual = await Promise.race([
+            precoPelaApiDaLoja(lojaDoLink, alvo.chave),
+            new Promise((r) => setTimeout(() => r(null), 5000)),
+          ]);
+        } catch {
+          precoAtual = null;
+        }
+
+        const decisao = decidirRevalidacao({
+          precoAcervo: registro.preco,
+          precoAtual,
+          limiteRecompor: cfg.publicacao.toleranciaRecomporPct,
+          limiteDescartar: cfg.publicacao.toleranciaDescartarPct,
+        });
+
+        if (decisao.acao === 'descartar') {
+          avisar(
+            `⛔ ${PREFIXO} Descartado: ${decisao.motivo} ` +
+              `(${registro.preco} -> ${precoAtual}, ${Math.round(decisao.variacaoPct)}%)`,
+          );
+          return { motivo: decisao.motivo, variacaoPct: decisao.variacaoPct };
+        }
+
+        if (decisao.acao === 'recompor') {
+          avisar(
+            `♻️  ${PREFIXO} Preco mudou ${Math.round(decisao.variacaoPct)}% ` +
+              `(${registro.preco} -> ${precoAtual}): recompondo a arte`,
+          );
+          const rec = await recomporStory({
+            midiaDir,
+            chave: alvo.chave,
+            registro,
+            preco: precoAtual,
+          });
+          if (rec.ok) {
+            alvo.preco = Number(precoAtual);
+          } else {
+            avisar(`⚠️  ${PREFIXO} Recomposicao falhou (${rec.motivo}) — publicando a arte atual`);
+          }
+        }
+      }
+    }
 
     const preco = Number.isFinite(alvo.preco) ? ` · R$ ${alvo.preco}` : '';
     avisar(`🆔 ${PREFIXO} Publicando [${escolhido.formato}] ${alvo.chave}${preco}`);

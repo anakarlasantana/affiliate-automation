@@ -61,6 +61,12 @@ export function registrarNoAcervo(midiaDir, chave, registro = {}) {
     // É o que permite dedup por (produto, formato) — FEAT-013.
     formato: registro.formato || anterior.formato || 'story',
     criado: registro.criado || new Date().toISOString(),
+    // FEAT-026: a foto ORIGINAL fica no acervo para permitir recompor a arte se
+    // o preco mudar entre a captura e a publicacao. Antes ela morria junto com a
+    // fila do WhatsApp (DELETE em fila_envio) e nao havia como atualizar nada.
+    ...(registro.fotoOriginal || anterior.fotoOriginal
+      ? { fotoOriginal: String(registro.fotoOriginal || anterior.fotoOriginal) }
+      : {}),
     // Re-registrar a mídia NÃO pode apagar o histórico de publicação.
     ...(anterior.publicadoEm ? { publicadoEm: anterior.publicadoEm } : {}),
     ...(anterior.mediaId ? { mediaId: anterior.mediaId } : {}),
@@ -77,11 +83,24 @@ export function marcarPublicado(midiaDir, chave, { mediaId = null, quando } = {}
   const mapa = carregarAcervo(midiaDir);
   if (!mapa[chave]) return null;
 
+  const registro = mapa[chave];
+
+  // FEAT-026: publicado o story, a original perde a utilidade — apagamos o
+  // arquivo para o acervo nao crescer ~300 KB por oferta indefinidamente.
+  if (registro.fotoOriginal) {
+    try {
+      fs.rmSync(path.join(midiaDir, registro.fotoOriginal), { force: true });
+    } catch {
+      // arquivo ja ausente ou disco sem permissao: nao impede a publicacao
+    }
+  }
+
   mapa[chave] = {
-    ...mapa[chave],
+    ...registro,
     publicadoEm: quando || new Date().toISOString(),
     ...(mediaId ? { mediaId } : {}),
   };
+  delete mapa[chave].fotoOriginal;
 
   salvarAcervo(midiaDir, mapa);
   return mapa[chave];

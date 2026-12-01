@@ -357,6 +357,27 @@ const config = {
     midiaDir: process.env.MIDIA_DIR || path.join(DATA_DIR, 'midia'),
     maxStoriesDia: parseInt(process.env.MAX_STORIES_DIA || '5', 10),
     /**
+     * FEAT-026: teto de stories na MADRUGADA (0-7h). Volume menor, sem pausar.
+     * 0 desliga a restricao e vale o teto do dia.
+     */
+    maxStoriesMadrugada: Math.max(0, parseInt(process.env.MAX_STORIES_MADRUGADA ?? '5', 10)),
+    /**
+     * FEAT-026: revalidar o preco na loja antes de publicar.
+     * A espera mediana era de 16,3h — publicar com preco da captura e entregar
+     * informacao errada a quem esta no grupo.
+     */
+    revalidarPreco: /^(1|true|sim|on)$/i.test(process.env.REVALIDAR_PRECO ?? '1'),
+    /** Ate quanto (%) a variacao e ruido e publica sem recompor. */
+    toleranciaRecomporPct: Math.max(0, parseFloat(process.env.TOLERANCIA_RECOMPOR_PCT ?? '2')),
+    /** Acima de quanto (%) a oferta morreu e deve ser descartada. */
+    toleranciaDescartarPct: Math.max(0, parseFloat(process.env.TOLERANCIA_DESCARTAR_PCT ?? '30')),
+    /**
+     * Idade maxima (horas) de uma oferta pendente. Com a revalidacao ativa o TTL
+     * nao protege mais contra preco velho — evita publicar produto fora do ar.
+     * 0 desliga o TTL.
+     */
+    ofertaTtlHoras: Math.max(0, parseInt(process.env.OFERTA_TTL_HORAS ?? '12', 10)),
+    /**
      * FEAT-027: fonte do titulo e do preco no story.
      *
      * Vem do .env e nao do codigo porque o caminho muda por sistema: o padrao

@@ -98,6 +98,8 @@ export async function registrarOferta({
   const dimensoes = dimensoesImagem(buffer);
   /** Nome do criativo 4:5 quando o feed está ligado (FEAT-013). */
   let nomePost = null;
+  /** FEAT-026: nome da foto original guardada para recompor com preco novo. */
+  let fotoOriginal = null;
 
   try {
     await compor({
@@ -131,11 +133,26 @@ export async function registrarOferta({
         console.warn(`   ⚠️  Criativo do feed falhou (segue sem post): ${erro.message}`);
       }
     }
+    // FEAT-026: guarda a foto ORIGINAL enquanto a temporaria ainda existe.
+    // Sem ela nao ha como recompor a arte se o preco mudar antes de publicar.
+    // O nome e hash do conteudo, entao a mesma foto nunca duplica.
+    try {
+      fotoOriginal = `orig-${nomeArquivo}`;
+      fs.copyFileSync(fotoTemporaria, path.join(midiaDir, fotoOriginal));
+    } catch {
+      fotoOriginal = null; // sem espaco/permissao: segue sem revalidacao
+    }
   } finally {
     fs.rmSync(fotoTemporaria, { force: true });
   }
 
-  registrarNoAcervo(midiaDir, chaveUrl, { arquivo: nomeArquivo, link, preco, titulo });
+  registrarNoAcervo(midiaDir, chaveUrl, {
+    arquivo: nomeArquivo,
+    link,
+    preco,
+    titulo,
+    ...(fotoOriginal ? { fotoOriginal } : {}),
+  });
 
   // Chave POR FORMATO: o story e o post do mesmo produto não se bloqueiam, e o
   // ciclo automático de story ignora entradas de outro formato (FEAT-013).

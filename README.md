@@ -431,6 +431,34 @@ MIDIA_DIR=                                   # vazio = data/midia
 
 > ⚠️  `MEU_GRUPO_LINK` deve ser o **link de convite** (WhatsApp → seu grupo → "Convidar via link"), **não** o ID interno `@g.us`.
 
+## Limite diário, janelas e preço revalidado (FEAT-026)
+
+O story do Instagram tem teto de **100/dia**; na **madrugada** o teto cai para
+`MAX_STORIES_MADRUGADA` (5) — o canal **não pausa**, só publica menos. O WhatsApp segue **sem teto**
+(`MAX_ENVIOS_DIA=0`). O intervalo entre stories é **fixo** (`INTERVALO_STORY_SEG`), sem sorteio.
+
+### Por que o preço é revalidado
+
+Medido no acervo: a espera mediana entre a captura da oferta e a publicação era de **16,3h**
+(p90 24,4h), porque a fila é FIFO e o preço fica congelado na imagem. E o story ainda vive 24h no ar
+depois disso — publicar o preço da captura é entregar informação errada a quem está no grupo.
+
+Antes de publicar, o sistema consulta a loja e decide:
+
+| Variação | Ação |
+| :--- | :--- |
+| até **2%** | publica a arte atual (é ruído de arredondamento) |
+| **2% a 30%** | **recompõe** o criativo com o preço novo e publica |
+| acima de **30%** | **descarta** — o desconto evaporou, publicar seria enganoso |
+| loja fora do ar | publica com o preço da arte e registra `preco-nao-verificado` |
+
+Para recompor, a **foto original** precisa existir. Ela passou a ficar no acervo
+(`fotoOriginal`) e é apagada depois de publicar — sem isso não haveria de onde refazer a arte: a
+original morria junto com a fila do WhatsApp.
+
+Ajuste no `.env`: `REVALIDAR_PRECO`, `TOLERANCIA_RECOMPOR_PCT`, `TOLERANCIA_DESCARTAR_PCT` e
+`OFERTA_TTL_HORAS` (idade máxima da oferta pendente; `0` desliga).
+
 ## Quando o WhatsApp Web trava no boot (FEAT-023 / FEAT-024)
 
 Na VPS o `create()` do wppconnect às vezes fica parado em `isLogged` com a página **viva** (o
