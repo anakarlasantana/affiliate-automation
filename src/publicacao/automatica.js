@@ -137,6 +137,11 @@ export function criarPublicadorAutomatico({ cfg = config, avisar = () => {}, dep
   const publicarPost = deps.publicarPost || publicarPostDoAcervo;
   const publicarReel = deps.publicarReel || publicarReelDoAcervo;
   const agora = deps.agora || (() => Date.now());
+  // FEAT-026: injetaveis para o teste do ciclo rodar sem rede nem ffmpeg.
+  const precoDaLoja = deps.precoDaLoja || precoPelaApiDaLoja;
+  const recompor = deps.recompor || recomporStory;
+  const lojaDe = deps.lojaDe || ((url) => perfilDeUrl(url)?.loja || null);
+  const horaAgora = deps.hora || (() => horaOperacional());
   const intervaloMs =
     Math.max(
       120,
@@ -181,7 +186,7 @@ export function criarPublicadorAutomatico({ cfg = config, avisar = () => {}, dep
     // FEAT-026: o teto depende da janela. Na madrugada o volume cai; o canal
     // NAO pausa — quem compra de madrugada continua sendo atendido.
     const janela = tetoEfetivoDeStories({
-      hora: horaOperacional(),
+      hora: horaAgora(),
       maxStoriesDia: cfg.publicacao.maxStoriesDia,
       maxStoriesMadrugada: cfg.publicacao.maxStoriesMadrugada,
       horasSilencio: cfg.antiban?.horasSilencio,
@@ -237,7 +242,7 @@ export function criarPublicadorAutomatico({ cfg = config, avisar = () => {}, dep
     // entregar informacao errada a quem esta no grupo.
     if (escolhido.formato === 'story' && cfg.publicacao.revalidarPreco) {
       const registro = acervo[alvo.chave] || {};
-      const lojaDoLink = perfilDeUrl(registro.link || '')?.loja || null;
+      const lojaDoLink = lojaDe(registro.link || '');
 
       if (!registro.fotoOriginal) {
         avisar(`↷ ${PREFIXO} sem-original: preco nao pode ser revalidado (oferta antiga)`);
@@ -246,7 +251,7 @@ export function criarPublicadorAutomatico({ cfg = config, avisar = () => {}, dep
         try {
           // Timeout curto: a fila nao pode ficar presa na API da loja.
           precoAtual = await Promise.race([
-            precoPelaApiDaLoja(lojaDoLink, alvo.chave),
+            precoDaLoja(lojaDoLink, alvo.chave),
             new Promise((r) => setTimeout(() => r(null), 5000)),
           ]);
         } catch {
@@ -273,7 +278,7 @@ export function criarPublicadorAutomatico({ cfg = config, avisar = () => {}, dep
             `♻️  ${PREFIXO} Preco mudou ${Math.round(decisao.variacaoPct)}% ` +
               `(${registro.preco} -> ${precoAtual}): recompondo a arte`,
           );
-          const rec = await recomporStory({
+          const rec = await recompor({
             midiaDir,
             chave: alvo.chave,
             registro,
