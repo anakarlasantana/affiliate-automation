@@ -15,12 +15,15 @@ import {
   ALTURA,
   LARGURA,
   LAYOUT_EMBUTIDO,
+  FONTE_SEGURA,
   calcularFotoNaZona,
   carregarLayout,
+  escolherLayoutDoTitulo,
   montarArgsComTemplate,
   normalizarTemplate,
   truncarTitulo,
   validarLayout,
+  verificarFonte,
 } from '../src/midia/layout.js';
 
 const LAYOUT_VALIDO = {
@@ -180,3 +183,99 @@ test('compor sem preço é erro explícito (CA-7)', () => {
   );
 });
 
+
+/* ============ FEAT-027: fonte e posicao do titulo/preco ============ */
+
+const STORY_JSON = path.join(
+  path.resolve(path.dirname(new URL(import.meta.url).pathname), '..'),
+  'assets',
+  'template',
+  'story.json',
+);
+
+test('FEAT-027 CA-1: fonte inexistente cai no fallback declarado', () => {
+  const r = verificarFonte('/caminho/que/nao/existe/Montserrat.ttf');
+  assert.equal(r.ok, false);
+  assert.match(r.motivo, /ausente/);
+  assert.ok(r.caminho.endsWith('.ttf'), `fallback deve ser arquivo de fonte: ${r.caminho}`);
+});
+
+test('FEAT-027 CA-1: fonte existente e aceita', () => {
+  const candidatos = [FONTE_SEGURA, '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'];
+  const existe = candidatos.find((f) => f && fs.existsSync(f));
+  if (!existe) return; // ambiente sem fontes: nada a provar
+  const r = verificarFonte(existe);
+  assert.equal(r.ok, true);
+  assert.equal(r.motivo, null);
+});
+
+test('FEAT-027 CA-2: story.json poe o titulo em y=1330, 42px, contorno 2', () => {
+  const layout = carregarLayout(STORY_JSON);
+  assert.ok(layout, 'story.json precisa carregar');
+  assert.equal(layout.titulo.y, 1330);
+  assert.equal(layout.titulo.tamanho, 42);
+  assert.equal(layout.titulo.contorno, 2);
+});
+
+test('FEAT-027 CA-3: story.json poe o preco em y=1460, 116px, contorno 4', () => {
+  const layout = carregarLayout(STORY_JSON);
+  assert.equal(layout.preco.y, 1460);
+  assert.equal(layout.preco.tamanho, 116);
+  assert.equal(layout.preco.contorno, 4);
+});
+
+test('FEAT-027 CA-4: titulo curto usa 2 linhas de 42px em y=1330', () => {
+  const r = escolherLayoutDoTitulo('Air Fryer Mondial 5L', LAYOUT_EMBUTIDO);
+  assert.equal(r.linhas, 2);
+  assert.equal(r.tamanho, 42);
+  assert.equal(r.y, 1330);
+});
+
+test('FEAT-027 CA-4: titulo de 85 chars usa 3 linhas de 36px SEM truncar', () => {
+  const titulo =
+    'Principia Kit Creme Hidratante Ch-01 + Agua Micelar Am-01 Todo Tipo De Pele Dia/noite';
+  const r = escolherLayoutDoTitulo(titulo, LAYOUT_EMBUTIDO);
+  assert.equal(r.linhas, 3);
+  assert.equal(r.tamanho, 36);
+
+  const linhas = truncarTitulo(titulo, {
+    maxLargura: 780,
+    tamanho: r.tamanho,
+    linhas: r.linhas,
+  });
+  assert.equal(linhas.length, 3);
+  assert.ok(
+    !linhas.join(' ').includes('\u2026'),
+    `titulo nao pode ser truncado: ${JSON.stringify(linhas)}`,
+  );
+});
+
+test('FEAT-027 CA-5: nenhuma zona de texto sobre a fita rosa (1305-1315)', () => {
+  const FITA_INICIO = 1305;
+  const FITA_FIM = 1315;
+  for (const titulo of ['Curto', 'x'.repeat(85)]) {
+    const r = escolherLayoutDoTitulo(titulo, LAYOUT_EMBUTIDO);
+    const fim = r.y + (r.linhas - 1) * Math.round(r.tamanho * 1.25);
+    const sobrepoe = r.y <= FITA_FIM && fim >= FITA_INICIO;
+    assert.equal(sobrepoe, false, `titulo ${r.y}-${fim} sobrepoe a fita ${FITA_INICIO}-${FITA_FIM}`);
+  }
+});
+
+test('FEAT-027 CA-6: montarArgsComTemplate usa a fonte recebida', () => {
+  const args = montarArgsComTemplate({
+    base: '/tmp/base.png',
+    foto: '/tmp/foto.jpg',
+    dimensoesFoto: { largura: 1200, altura: 1200 },
+    textos: { titulo: 'Teste', preco: 'R$ 10', principal: 'LINK NA BIO' },
+    saida: '/tmp/saida.jpg',
+    fonte: '/tmp/MinhaFonte.ttf',
+  });
+  assert.match(args.join(' '), /MinhaFonte\.ttf/, 'a fonte passada precisa ir para o drawtext');
+});
+
+test('FEAT-027 CA-7: .env.example documenta FONTE_STORY', () => {
+  const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const env = fs.readFileSync(path.join(raiz, '.env.example'), 'utf8');
+  assert.match(env, /FONTE_STORY=/);
+  assert.match(env, /monoespacada/i, 'deve explicar o defeito da fonte monoespacada');
+});

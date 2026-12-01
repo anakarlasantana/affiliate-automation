@@ -356,6 +356,16 @@ const config = {
     /** Onde as mídias compostas são servidas */
     midiaDir: process.env.MIDIA_DIR || path.join(DATA_DIR, 'midia'),
     maxStoriesDia: parseInt(process.env.MAX_STORIES_DIA || '5', 10),
+    /**
+     * FEAT-027: fonte do titulo e do preco no story.
+     *
+     * Vem do .env e nao do codigo porque o caminho muda por sistema: o padrao
+     * apontava para DejaVuSans-Bold, que NAO existe na VPS — o `fc-match` caia
+     * em LiberationMono-Bold (monoespacada) e a arte parecia planilha.
+     * O fallback e o DejaVu, que existe no desktop de desenvolvimento.
+     */
+    fonteStory:
+      process.env.FONTE_STORY || '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
     /** Segundos entre duas publicações automáticas (FEAT-012). */
     intervaloStorySeg: Math.max(
       120,

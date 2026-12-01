@@ -29,7 +29,12 @@ import {
 } from '../src/affiliates/index.js';
 import { comporStory, textosDoStory } from '../src/midia/compor.js';
 import { nomeDaMidia } from '../src/midia/quadro.js';
-import { carregarLayout, comporComTemplate } from '../src/midia/layout.js';
+import {
+  carregarLayout,
+  comporComTemplate,
+  escolherLayoutDoTitulo,
+  resolveFonte,
+} from '../src/midia/layout.js';
 import { dimensoesImagem } from '../src/imagem.js';
 import { registrarDestino } from '../src/redirecionador.js';
 import { registrarNoAcervo } from '../src/midia/acervo.js';
@@ -109,17 +114,38 @@ const layout = carregarLayout(path.join(config.caminhos.root, 'assets/template/s
 const baseTemplate = path.join(config.caminhos.root, 'assets/template/story-base.png');
 const dimensoes = dimensoesImagem(buffer);
 
+// FEAT-027: o ensaio precisa mostrar o TITULO (antes ia vazio) — e medir a
+// fonte e as posicoes, que e o gate local antes de qualquer deploy.
+// `--titulo` permite ensaiar com um nome longo real; sem ele, usa a chave.
+const argTitulo = process.argv.find((a, i) => process.argv[i - 1] === '--titulo');
+const tituloEnsaio = String(argTitulo || chave || 'Produto').slice(0, 120);
+
 let layoutUsado = 'embutido';
 if (layout && fs.existsSync(baseTemplate) && dimensoes) {
+  const auto = escolherLayoutDoTitulo(tituloEnsaio, carregarLayout(baseTemplate.replace('story-base.png', 'story.json')) || layout);
   await comporComTemplate({
     base: baseTemplate,
     foto: origem,
     dimensoesFoto: dimensoes,
     layout,
-    textos: { titulo: '', preco: textos.preco, de: textos.de, principal: textos.principal },
+    textos: {
+      titulo: tituloEnsaio,
+      preco: textos.preco,
+      de: textos.de,
+      principal: textos.principal,
+    },
     saida,
   });
   layoutUsado = 'template';
+
+  const fonte = resolveFonte();
+  console.log(`\n--- MEDICOES DO CRIATIVO (gate local) ---`);
+  console.log(`fonte      : ${fonte}${fs.existsSync(fonte) ? ' (existe)' : ' (FALTANDO!)'}`);
+  console.log(`tamanho    : ${dimensoes.largura}x${dimensoes.altura} (foto de origem)`);
+  console.log(`titulo     : ${auto.linhas} linha(s) de ${auto.tamanho}px em y=${auto.y}`);
+  console.log(`preco      : ${layout.preco.tamanho}px em y=${auto.precoY}`);
+  console.log(`De R$      : ${layout.precoDe.tamanho}px em y=${auto.deY}`);
+  console.log(`CTA        : ${layout.cta.tamanho}px em y=${layout.cta.y}`);
 } else {
   await comporStory({ entrada: origem, saida, textos });
 }

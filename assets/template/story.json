@@ -1,11 +1,29 @@
 {
-  "versao": 1,
+  "versao": 2,
   "base": "story-base.png",
   "largura": 1080,
   "altura": 1920,
   "foto": { "x": 140, "y": 570, "w": 818, "h": 698, "fit": "contain", "escalaMax": 1 },
-  "titulo": { "x": 150, "y": 1330, "maxLargura": 780, "tamanho": 40, "linhas": 2, "cor": "#FFFFFF" },
-  "preco": { "x": 150, "y": 1430, "tamanho": 108, "cor": "#FFFFFF", "contorno": 3 },
-  "precoDe": { "x": 150, "y": 1555, "tamanho": 42, "cor": "white@0.85" },
+  "titulo": {
+    "x": 150,
+    "y": 1330,
+    "yLinhas3": 1325,
+    "tamanho": 42,
+    "tamanhoLinhas3": 36,
+    "limiteLinhas3": 66,
+    "maxLargura": 780,
+    "linhas": 2,
+    "cor": "#FFFFFF",
+    "contorno": 2
+  },
+  "preco": {
+    "x": 150,
+    "y": 1460,
+    "yLinhas3": 1470,
+    "tamanho": 116,
+    "cor": "#FFFFFF",
+    "contorno": 4
+  },
+  "precoDe": { "x": 150, "y": 1590, "yLinhas3": 1600, "tamanho": 42, "cor": "white@0.85" },
   "cta": { "x": 540, "y": 1685, "tamanho": 58, "cor": "#101828", "ancora": "centro" }
 }

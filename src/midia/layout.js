@@ -13,11 +13,15 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { escaparDrawtext } from './compor.js';
+import config from '../config.js';
 
 const executar = promisify(execFile);
 
 export const LARGURA = 1080;
 export const ALTURA = 1920;
+
+/** Fonte de reserva: existe em qualquer Linux com fontes basicas (FEAT-027). */
+export const FONTE_SEGURA = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
 
 /**
  * Layout embutido — mesmas proporções do template da Garimpa Aí, sem arte.
@@ -29,13 +33,76 @@ export const LAYOUT_EMBUTIDO = {
   largura: LARGURA,
   altura: ALTURA,
   foto: { x: 140, y: 570, w: 818, h: 698, fit: 'contain', escalaMax: 1 },
-  titulo: { x: 150, y: 1330, maxLargura: 780, tamanho: 40, linhas: 2, cor: '#FFFFFF' },
-  preco: { x: 150, y: 1430, tamanho: 108, cor: '#FFFFFF', contorno: 3 },
-  precoDe: { x: 150, y: 1555, tamanho: 42, cor: 'white@0.85' },
+  // FEAT-027: y=1330 tira o titulo da fita rosa do template (y=1305-1315).
+  // 42px com contorno 2: legivel sobre a foto e sobre o azul.
+  titulo: { x: 150, y: 1330, maxLargura: 780, tamanho: 42, linhas: 2, cor: '#FFFFFF', contorno: 2 },
+  // 116px (era 108) e contorno 4: o preco e o que o olho procura na oferta.
+  preco: { x: 150, y: 1460, tamanho: 116, cor: '#FFFFFF', contorno: 4 },
+  precoDe: { x: 150, y: 1590, tamanho: 42, cor: 'white@0.85' },
   cta: { x: 540, y: 1685, tamanho: 58, cor: '#101828', ancora: 'centro' },
 };
 
 const numeroPositivo = (v) => Number.isFinite(Number(v)) && Number(v) > 0;
+
+/**
+ * FEAT-027: a fonte configurada existe no disco?
+ *
+ * POR QUE existe: o codigo apontava para DejaVuSans-Bold, que NAO existe na VPS.
+ * Sem esta checagem o ffmpeg deixava o `fc-match` escolher e a arte saia em
+ * LiberationMono-Bold (monoespacada) por semanas, sem ninguem notar. Aqui o
+ * fallback e EXPLICITO e o aviso aparece uma vez.
+ *
+ * @param {string} caminho
+ * @param {string} [fallback]
+ * @returns {{ok: boolean, caminho: string, motivo: string|null}}
+ */
+export function verificarFonte(caminho, fallback = FONTE_SEGURA) {
+  const alvo = String(caminho || '').trim();
+  if (alvo && fs.existsSync(alvo)) return { ok: true, caminho: alvo, motivo: null };
+  const reserva = String(fallback || '').trim();
+  const temReserva = reserva && fs.existsSync(reserva);
+  return {
+    ok: false,
+    caminho: temReserva ? reserva : alvo,
+    motivo: alvo ? `fonte ausente: ${alvo}` : 'fonte nao configurada',
+  };
+}
+
+/**
+ * FEAT-027: auto-fit do titulo pelo comprimento.
+ *
+ * Nomes de marketplace passam de 80 caracteres. Com 2 linhas de 42px cada linha
+ * cabia 33 chars e o titulo virava "Geladeira Panasonic Duplex Frost / Free...".
+ * Acima de 66 chars o titulo desce para 3 linhas de 36px, que cobre ate 99.
+ *
+ * @param {string} titulo
+ * @param {object} layout zona do titulo
+ * @returns {{tamanho:number, linhas:number, y:number, precoY:number, deY:number}}
+ */
+export function escolherLayoutDoTitulo(titulo = '', layout = LAYOUT_EMBUTIDO) {
+  const zona = layout.titulo || LAYOUT_EMBUTIDO.titulo;
+  const comprimento = String(titulo || '').replace(/\s+/g, ' ').trim().length;
+  const limite = Number(zona.limiteLinhas3) || 66;
+
+  if (comprimento <= limite) {
+    return {
+      tamanho: Number(zona.tamanho) || 42,
+      linhas: 2,
+      y: Number(zona.y),
+      precoY: Number(layout.preco?.y ?? 1460),
+      deY: Number(layout.precoDe?.y ?? 1590),
+    };
+  }
+
+  // 3 linhas: sobe 5px, encolhe para 36px e desce preco/De para nao colidir.
+  return {
+    tamanho: Number(zona.tamanhoLinhas3) || 36,
+    linhas: 3,
+    y: Number(zona.yLinhas3 ?? Number(zona.y) - 5),
+    precoY: Number(layout.preco?.yLinhas3 ?? Number(layout.preco?.y ?? 1460) + 10),
+    deY: Number(layout.precoDe?.yLinhas3 ?? Number(layout.precoDe?.y ?? 1590) + 10),
+  };
+}
 
 /** Valida o JSON: dimensões e as quatro zonas que a composição usa. */
 export function validarLayout(obj) {
@@ -219,29 +286,33 @@ export function montarArgsComTemplate({
   const L = mesclarLayout(layout);
 
   const dim = calcularFotoNaZona(dimensoesFoto, L.foto, L.foto.escalaMax);
-  const linhas = truncarTitulo(textos.titulo, L.titulo);
+  // FEAT-027: auto-fit. Titulo longo (>66 chars) desce para 3 linhas de 36px,
+  // em vez de truncar o nome do produto com reticencias.
+  const auto = escolherLayoutDoTitulo(textos.titulo, L);
+  const zonaTitulo = { ...L.titulo, tamanho: auto.tamanho, linhas: auto.linhas };
+  const linhas = truncarTitulo(textos.titulo, zonaTitulo);
 
   const textosDraw = [
     ...linhas.map((linha, i) =>
       drawtext(
         linha,
-        L.titulo.tamanho,
+        auto.tamanho,
         L.titulo.cor,
-        L.titulo.y + i * Math.round(L.titulo.tamanho * 1.25),
+        auto.y + i * Math.round(auto.tamanho * 1.25),
         L.titulo.x,
-        0,
+        Number(L.titulo.contorno) || 0,
         fonte,
       ),
     ),
   ];
 
   textosDraw.push(
-    drawtext(textos.preco, L.preco.tamanho, L.preco.cor, L.preco.y, L.preco.x, L.preco.contorno, fonte),
+    drawtext(textos.preco, L.preco.tamanho, L.preco.cor, auto.precoY, L.preco.x, L.preco.contorno, fonte),
   );
 
   if (textos.de) {
     textosDraw.push(
-      drawtext(textos.de, L.precoDe.tamanho, L.precoDe.cor, L.precoDe.y, L.precoDe.x, 0, fonte),
+      drawtext(textos.de, L.precoDe.tamanho, L.precoDe.cor, auto.deY, L.precoDe.x, 0, fonte),
     );
   }
 
@@ -275,8 +346,26 @@ export function montarArgsComTemplate({
 }
 
 /** Executa a composição sobre o template (ffmpeg do sistema). */
+/** Resolve a fonte configurada, avisando UMA vez quando cair no fallback. */
+let avisouFonte = false;
+export function resolveFonte(preferida) {
+  const alvo = preferida || config.publicacao.fonteStory || FONTE_SEGURA;
+  const r = verificarFonte(alvo);
+  if (!r.ok && !avisouFonte) {
+    avisouFonte = true;
+    console.warn(
+      `AVISO fonte: ${r.motivo} - usando fallback ${r.caminho}. ` +
+        'Instale a fonte de marca e defina FONTE_STORY no .env.',
+    );
+  }
+  return r.caminho;
+}
+
 export async function comporComTemplate({ ffmpeg = 'ffmpeg', timeoutMs = 15_000, ...opcoes } = {}) {
-  const args = montarArgsComTemplate(opcoes);
+  // FEAT-027: a fonte do .env pode nao existir nesta maquina (foi o caso da VPS,
+  // que nao tem DejaVu e caia em Liberation Mono). Resolve ANTES de compor.
+  const fonte = resolveFonte(opcoes.fonte);
+  const args = montarArgsComTemplate({ ...opcoes, fonte });
   // Timeout curto de propósito: no pipeline do WhatsApp esta composição roda no
   // mesmo handler que enfileira a oferta — ffmpeg travado não pode segurar 1 min.
   await executar(ffmpeg, args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 });
