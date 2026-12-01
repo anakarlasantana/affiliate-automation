@@ -149,6 +149,15 @@ if (layout && fs.existsSync(baseTemplate) && dimensoes) {
 } else {
   await comporStory({ entrada: origem, saida, textos });
 }
+// FEAT-026: destino da foto original, resolvido antes do rmSync abaixo.
+let fotoOriginal = `orig-${nomeSaida}`;
+
+// Copia a original ANTES de apagar a temporaria (FEAT-026).
+try {
+  fs.copyFileSync(origem, path.join(pasta, fotoOriginal));
+} catch {
+  fotoOriginal = null;
+}
 fs.rmSync(origem, { force: true });
 
 const base = config.publicacao.baseUrl || `http://127.0.0.1:${config.publicacao.porta}`;
@@ -160,11 +169,14 @@ registrarDestino(arquivoDestinos, chaveUrl, conv.meuLink);
 
 // Guarda a mídia no acervo: o nome do arquivo é hash, então o CLI de publicação
 // não teria como saber de qual oferta ele é.
+// FEAT-026: guarda a foto ORIGINAL igual ao pipeline real. Sem ela o ensaio nao
+// reproduz o caminho de revalidacao de preco (o `registrarOferta` faz o mesmo).
 const acervo = registrarNoAcervo(pasta, chaveUrl, {
   arquivo: nomeSaida,
   link: conv.meuLink,
   preco: precoNum,
-  titulo: '',
+  titulo: tituloEnsaio,
+  ...(fotoOriginal ? { fotoOriginal } : {}),
 });
 
 console.log(`imagem     : ${imagem.origem} (${Math.round(buffer.length / 1024)} KB)`);
