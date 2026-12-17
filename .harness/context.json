@@ -28,6 +28,14 @@
     "sync": { "temperature": 0 }
   },
 
+  // ---------- Guarda-chuva cross-tool (qualquer chat roda sob o harness) ----------
+  // `ai ops umbrella sync --emit` gera a regra do harness nos arquivos que cada
+  // provedor lê. Add/remove um provedor aqui e rode o sync.
+  "umbrella": {
+    "enabled": true,
+    "providers": ["kiro", "cline", "cursor", "claude", "copilot"]
+  },
+
   // ---------- Regras de arquitetura ----------
   // Não declaradas aqui: as regras duráveis vivem em AGENTS.md, que o harness
   // anexa ao System Prompt de todas as etapas (LocalContextLoader: fallback
