@@ -426,7 +426,6 @@ STORIES_POR_POST=2                           # 1 post a cada 2 stories (0 = stor
 INTERVALO_STORY_SEG=600
 FEED_ATIVO=1                                 # compõe também o criativo 4:5 na captura
 FEED_CONVITE_NA_LEGENDA=1                    # convite do grupo na legenda (quando a bio não leva ao grupo)
-COMENTARIO_PRODUTO_ATIVO=1                   # comentário com título + link de afiliado no story/post (FEAT-029)
 MIDIA_DIR=                                   # vazio = data/midia
 ```
 

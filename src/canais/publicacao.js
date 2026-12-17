@@ -9,9 +9,8 @@
 import config, { inicioDoDiaOperacional } from '../config.js';
 import { carregarAcervo, contarPublicacoesDoDia, marcarPublicado } from '../midia/acervo.js';
 import { precoCurto } from '../midia/compor.js';
-import { publicarFeed, quota, comentar } from './instagram.js';
-import { LIMITE_LEGENDA, legendaDoFeed, limparTextoDoGrupo, lojaDoLink } from '../midia/legenda.js';
-import { semEmoji } from '../midia/feed.js';
+import { publicarFeed, quota } from './instagram.js';
+import { legendaDoFeed, lojaDoLink } from '../midia/legenda.js';
 import { InstagramStory } from './index.js';
 
 export const MOTIVOS_PUBLICACAO = {
@@ -64,55 +63,6 @@ export function legendaDoStory({ titulo = '', preco } = {}) {
   const preçoTxt = Number.isFinite(valor) ? precoCurto(valor) : null;
   const cabeca = [String(titulo || '').trim(), preçoTxt].filter(Boolean).join(' — ');
   return `${cabeca || 'Oferta'}\n🔗 link na bio`;
-}
-
-/** Limite de um comentário do Instagram (mesma ordem de grandeza da legenda). */
-export const LIMITE_COMENTARIO = LIMITE_LEGENDA;
-
-/**
- * Comentário do story/post (FEAT-029): título do produto + link de afiliado.
- *
- * POR QUE existe: a API do Instagram não aceita link clicável no story e o
- * criativo só promete "link na bio". A mesma oferta já foi ao grupo do WhatsApp
- * com o link de afiliado (guardado em `registro.link`), então o comentário leva
- * ESSE link — não a URL da loja sem rastreio nem um convite.
- *
- * Tudo por regra (sem IA): o texto é determinístico e testável.
- *
- * @param {{titulo?:string, link?:string, chave?:string, goBaseUrl?:string,
- *   limite?:number}} [dados]
- * @returns {string} comentário pronto, ou '' quando não há link válido (omite)
- */
-export function comentarioDoProduto({
-  titulo = '',
-  link = '',
-  chave = '',
-  goBaseUrl = '',
-  limite = LIMITE_COMENTARIO,
-} = {}) {
-  // O link é o de afiliado (registro.link); sem ele, o curto /go/<chave> se
-  // houver base + chave; sem nenhum dos dois, omite — link quebrado nunca.
-  const afiliado = String(link || '').trim();
-  const base = String(goBaseUrl || '').replace(/\/+$/, '');
-  const curto = base && chave ? `${base}/go/${chave}` : '';
-  const alvo = /^https?:\/\//i.test(afiliado) ? afiliado : curto;
-  if (!alvo) return '';
-
-  // Título sem negrito do WhatsApp e sem emoji que vira "tofu" no Instagram.
-  const nome = semEmoji(limparTextoDoGrupo(titulo)).replace(/\s+/g, ' ').trim();
-  if (!nome) return alvo;
-
-  const texto = `${nome} — ${alvo}`;
-  if (texto.length <= limite) return texto;
-
-  // Trunca o TÍTULO (nunca o link): preserva ` — <link>` inteiro.
-  const sufixo = ` — ${alvo}`;
-  const espacoParaTitulo = Math.max(0, limite - sufixo.length - 1);
-  if (espacoParaTitulo <= 0) return alvo;
-  const corte = nome.slice(0, espacoParaTitulo);
-  const ultimoEspaco = corte.lastIndexOf(' ');
-  const nomeCortado = (ultimoEspaco > 20 ? corte.slice(0, ultimoEspaco) : corte).trimEnd();
-  return `${nomeCortado}…${sufixo}`.slice(0, Math.max(limite, alvo.length));
 }
 
 /**
@@ -193,53 +143,9 @@ export async function publicarDoAcervo({ chave, preco, deps = {} } = {}) {
   // Publicou: marca no acervo (é o que alimenta dedup e limite diário).
   if (resultado.publicado) {
     marcarPublicado(midiaDir, chave, { mediaId: resultado.mediaId });
-    // FEAT-029: comentário com título + link de afiliado. Best-effort: o story
-    // já está no ar; falha aqui não desfaz nem desmarca a publicação (CA-5).
-    await comentarDoProdutoSemiSeparado({
-      mediaId: resultado.mediaId,
-      registro,
-      chave,
-      deps,
-    });
   }
 
   return { ...resultado, imagemUrl, legenda, quota: quotaAtual };
-}
-
-/**
- * FEAT-029: comentário best-effort no media já publicado.
- *
- * POR QUE separado: os dois fluxos (story e post) precisam da mesma regra —
- * título + link de afiliado (`registro.link`), fallback `/go/<chave>`, omite sem
- * link, flag `COMENTARIO_PRODUTO_ATIVO`. Erro nunca propaga (CA-5).
- *
- * @returns {Promise<string|null>} id do comentário ou null
- */
-async function comentarDoProdutoSemiSeparado({ mediaId, registro, chave, deps = {} } = {}) {
-  if (!mediaId) return null;
-  const ativo = deps.comentarioAtivo ?? config.publicacao.comentarioProdutoAtivo;
-  if (!ativo) return null;
-
-  const texto = deps.comentario ?? comentarioDoProduto({
-    titulo: registro?.titulo,
-    link: registro?.link,
-    chave,
-    goBaseUrl: config.publicacao.goBaseUrl,
-  });
-  if (!texto) return null;
-
-  // Mesma regra da quota: com `canal` injetado (teste/duplo) a rede não é
-  // chamada sem um `comentar` explícito — teste nunca sai para a Meta.
-  if (!deps.comentar && deps.canal) return null;
-  if (!deps.comentar && deps.publicarFeed) return null;
-
-  const postar = deps.comentar || comentar;
-  try {
-    return await postar(config.instagram, mediaId, texto, deps.http ? { http: deps.http } : {});
-  } catch (erro) {
-    console.warn(`⚠️  Comentário do produto falhou (story/post segue publicado): ${erro.message}`);
-    return null;
-  }
 }
 
 /**
@@ -295,13 +201,6 @@ export async function publicarPostDoAcervo({ chavePost, deps = {} } = {}) {
       deps.instagram || { tentativas: 10, esperaMs: 6_000 },
     );
     marcarPublicado(midiaDir, chavePost, { mediaId });
-    // FEAT-029: mesmo comentário título + link de afiliado; best-effort (CA-5).
-    await comentarDoProdutoSemiSeparado({
-      mediaId,
-      registro,
-      chave: String(chavePost).replace(/:post$/, ''),
-      deps,
-    });
     return { publicado: true, mediaId, legenda, imagemUrl, publicadosHoje, limite };
   } catch (erro) {
     return { publicado: false, motivo: 'erro', erro: erro.message };

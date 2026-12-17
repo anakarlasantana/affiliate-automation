@@ -414,15 +414,6 @@ const config = {
      * pedido da operação: post é permanente, story some em 24 h.
      */
     storiesPorPost: Math.max(0, parseInt(process.env.STORIES_POR_POST || '2', 10)),
-    /**
-     * FEAT-029: comentário do autor no story/post com título + link de afiliado.
-     *
-     * Ligado por padrão. Desligar (`COMENTARIO_PRODUTO_ATIVO=0`) suprime o
-     * comentário sem deploy — a publicação continua normalmente.
-     */
-    comentarioProdutoAtivo: /^(1|true|sim|on)$/i.test(
-      process.env.COMENTARIO_PRODUTO_ATIVO ?? '1',
-    ),
     /** Resposta automática no Direct (FEAT-005) */
     diretoAtivo: /^(1|true|sim|on)$/i.test(process.env.DIRETO_ATIVO || ''),
     palavraDireto: (process.env.DIRECT_PALAVRA || 'LINK').trim(),

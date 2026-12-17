@@ -229,9 +229,3 @@ visitante
 
 A legenda (FEAT-014) é montada por regra: gancho ≤125 chars com produto e preço, desconto calculado,
 cupom quando existir, CTA coerente com `GO_DESTINO` e até 10 hashtags.
-
-**Comentário do produto (FEAT-029):** depois de publicar (story ou post), o sistema cria um
-comentário do autor no media (`POST /<media_id>/comments`) com **título do produto + o link de
-afiliado** de `registro.link` — o mesmo que foi ao grupo do WhatsApp. É best-effort: falha no
-comentário não desfaz a publicação. `COMENTARIO_PRODUTO_ATIVO=0` suprime; exige a permissão
-`instagram_manage_comments` no token.
