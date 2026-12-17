@@ -66,7 +66,7 @@
       "command": "npm run verify:api",
       "timeoutMs": 300000
     }
-  }
+  },
 
 
   // ---------- e2e: omitido DE PROPÓSITO ----------
@@ -83,4 +83,65 @@
   // Se um dia houver jornada isolável (ex.: processar fixture e escrever o
   // resultado em arquivo, sem enviar), declare aqui:
   //   "e2e": { "command": "...", "timeoutMs": 600000 }
+
+  // ---------- MCP: ferramentas que a etapa-LLM pode chamar ----------
+  // POR QUE existe (medido em 17/12): sem `mcpServers`, o catálogo de tools da
+  // etapa `code` tinha só a tool nativa `repo_map` — o modelo recebia
+  // `toolCalls: 0` e respondia o DSML em texto (nenhum arquivo era escrito).
+  // O servidor de filesystem dá as tools de arquivo que a etapa `code` precisa.
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/home/sn-387116/Documents/affiliate-automation"
+      ],
+      "autoApprove": [
+        "read_file",
+        "read_text_file",
+        "read_multiple_files",
+        "list_directory",
+        "directory_tree",
+        "search_files",
+        "get_file_info",
+        "write_file",
+        "edit_file"
+      ]
+    }
+  },
+
+  // Whitelist de tools por etapa (economia de tokens): a `code` pode ler e
+  // escrever arquivos; `plan`/`spec` só leem.
+  "mcpTools": {
+    "code": [
+      "filesystem.read_text_file",
+      "filesystem.read_file",
+      "filesystem.read_multiple_files",
+      "filesystem.list_directory",
+      "filesystem.directory_tree",
+      "filesystem.search_files",
+      "filesystem.get_file_info",
+      "filesystem.write_file",
+      "filesystem.edit_file",
+      "harness.repo_map"
+    ],
+    "plan": [
+      "filesystem.read_text_file",
+      "filesystem.read_file",
+      "filesystem.list_directory",
+      "filesystem.directory_tree",
+      "filesystem.search_files",
+      "filesystem.get_file_info",
+      "harness.repo_map"
+    ],
+    "spec": [
+      "filesystem.read_text_file",
+      "filesystem.read_file",
+      "filesystem.list_directory",
+      "filesystem.directory_tree",
+      "filesystem.search_files",
+      "harness.repo_map"
+    ]
+  }
 }

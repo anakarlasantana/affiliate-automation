@@ -1,0 +1,38 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Harness — SessionStart",
+      "trigger": "SessionStart",
+      "description": "Aciona o harness na sessão do Kiro (0 crédito): garante o dashboard e registra o evento no monitor.",
+      "matcher": "*",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/harness-sessao.sh inicio",
+        "timeout": 20
+      }
+    },
+    {
+      "name": "Harness — UserPromptSubmit",
+      "trigger": "UserPromptSubmit",
+      "description": "Aciona o harness na sessão do Kiro (0 crédito): garante o dashboard e registra o evento no monitor.",
+      "matcher": "*",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/harness-sessao.sh prompt",
+        "timeout": 20
+      }
+    },
+    {
+      "name": "Harness — Stop",
+      "trigger": "Stop",
+      "description": "Aciona o harness na sessão do Kiro (0 crédito): garante o dashboard e registra o evento no monitor.",
+      "matcher": "*",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/harness-sessao.sh fim",
+        "timeout": 20
+      }
+    }
+  ]
+}

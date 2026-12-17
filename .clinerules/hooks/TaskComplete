@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# .clinerules/hooks/TaskComplete — hook de sessão do Cline CLI (gerado por `ai ops umbrella sync`).
+# O nome do arquivo É o evento (contrato do Cline). Chama o adaptador canônico; best-effort.
+set -uo pipefail
+RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$RAIZ" || exit 0
+exec node ".harness/hook.mjs" fim 2>/dev/null || true
