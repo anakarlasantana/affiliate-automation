@@ -98,6 +98,38 @@ export async function publicarStory(ig, dados, deps = {}) {
 }
 
 /**
+ * Publica um comentário (do autor) num media já publicado (FEAT-029).
+ *
+ * POR QUE existe: a API do Instagram não aceita link clicável no story; o
+ * comentário é o único lugar na publicação onde o seguidor consegue ver o link
+ * de afiliado do produto (o mesmo que foi ao grupo do WhatsApp).
+ *
+ * Endpoint: `POST /<media_id>/comments` com `message` (Graph API).
+ * Devolve o id do comentário; falha de API propaga para quem chama decidir
+ * (o chamador é best-effort: o story/post já está no ar — ver CA-5).
+ *
+ * @param {object} ig config.instagram
+ * @param {string} mediaId id do media publicado (story/post)
+ * @param {string} texto conteúdo do comentário
+ * @returns {Promise<string|null>}
+ */
+export async function comentar(ig, mediaId, texto, { http = axios } = {}) {
+  if (!mediaId) throw new Error('mediaId obrigatório para comentar');
+  if (!texto) throw new Error('texto obrigatório para comentar');
+
+  const { data } = await http.post(
+    urlGrafo(ig, `${mediaId}/comments`),
+    null,
+    {
+      params: { message: texto, access_token: ig.token },
+      timeout: 20_000,
+    },
+  );
+
+  return data?.id || null;
+}
+
+/**
  * Envia a DM com o link (FEAT-005). Só funciona depois que a pessoa falou
  * primeiro — a janela de 24h é do Instagram, não nossa.
  */

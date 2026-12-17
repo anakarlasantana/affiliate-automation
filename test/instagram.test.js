@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  comentar,
   criarContainer,
   publicarFeed,
 } from '../src/canais/instagram.js';
@@ -131,4 +132,43 @@ test('CA-3: carrossel com menos de 2 fotos é recusado', async () => {
     /2 ou mais filhos/,
   );
   assert.equal(http.chamadas.length, 0);
+});
+
+/* ================= CA-8: comentário do produto (FEAT-029) ================= */
+
+test('CA-8: comentar chama POST /<media_id>/comments com message e access_token', async () => {
+  const chamadas = [];
+  const http = {
+    async post(url, corpo, cfg) {
+      chamadas.push({ url, params: cfg.params });
+      return { data: { id: 'comment-1' } };
+    },
+  };
+
+  const id = await comentar(IG, 'media-123', 'Fone JBL — https://loja/x?tag=1', { http });
+
+  assert.equal(id, 'comment-1');
+  assert.equal(chamadas.length, 1);
+  assert.match(chamadas[0].url, /\/v21\.0\/media-123\/comments$/);
+  assert.equal(chamadas[0].params.message, 'Fone JBL — https://loja/x?tag=1');
+  assert.equal(chamadas[0].params.access_token, IG.token);
+});
+
+test('CA-8: comentar exige mediaId e texto (não chama a API à toa)', async () => {
+  const http = httpFalso();
+  await assert.rejects(() => comentar(IG, '', 'texto', { http }), /mediaId/);
+  await assert.rejects(() => comentar(IG, 'm1', '', { http }), /texto/);
+  assert.equal(http.chamadas.length, 0);
+});
+
+test('CA-8: falha da API propaga para o chamador decidir (best-effort é lá)', async () => {
+  const http = {
+    async post() {
+      throw new Error('(#10) Application does not have permission');
+    },
+  };
+  await assert.rejects(
+    () => comentar(IG, 'm1', 'texto', { http }),
+    /permission/,
+  );
 });
