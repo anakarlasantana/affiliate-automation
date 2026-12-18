@@ -19,17 +19,19 @@ function chaveSegura(chave) {
 }
 
 /**
- * FEAT-029: persiste `media_id -> oferta` para o disparo por webhook.
+ * FEAT-029 / FEAT-031: persiste `media_id -> oferta` para o disparo por webhook.
  *
  * Best-effort: o post/story já está no ar ao chamar aqui; falha de gravação
  * nunca desfaz a publicação (só loga). `deps.registrarMedia` é injetável para
- * o teste rodar sem SQLite nativo. Sem injeção e sem `deps.canal`, também não
- * toca no banco (os testes antigos de publicação não passam dependência).
+ * o teste rodar sem SQLite nativo.
+ *
+ * FEAT-031: antes havia `if (!gravar && !deps.canal) return` — e a produção
+ * (`automatica.js`) chama `publicar({ chave })` SEM deps, então o vínculo nunca
+ * era gravado em produção (comentário 'QUERO' caía no fallback). Agora o padrão
+ * grava via `database.js`; quem não quer banco (teste) injeta um no-op.
  */
 function registrarVinculoMedia({ mediaId, postType, registro, chave, deps = {} } = {}) {
   if (!mediaId) return;
-  const gravar = deps.registrarMedia;
-  if (!gravar && !deps.canal) return; // teste sem banco: nao escreve
   try {
     const agora = deps.agora ? deps.agora() : Date.now();
     const ttlHoras = Number(config?.publicacao?.storyTtlHoras || 0);
@@ -37,21 +39,28 @@ function registrarVinculoMedia({ mediaId, postType, registro, chave, deps = {} }
       postType === 'STORY' && ttlHoras > 0
         ? new Date(agora + ttlHoras * 3600_000).toISOString().slice(0, 19).replace('T', ' ')
         : null;
-    const fn =
-      gravar || {
-        registrarMediaOferta: (...a) => import('../database.js').then((m) => m.registrarMediaOferta(...a)),
-      };
-    fn.registrarMediaOferta
-      ? fn.registrarMediaOferta({
-          mediaId,
-          postType,
-          chave,
-          titulo: registro?.titulo || '',
-          affiliateUrl: registro?.link || null,
-          chaveUrl: chaveSegura(String(chave || '').replace(/:post$|:reel$/, '')),
-          expiraEm,
-        })
-      : fn({ mediaId, postType, chave });
+    const dados = {
+      mediaId,
+      postType,
+      chave,
+      titulo: registro?.titulo || '',
+      affiliateUrl: registro?.link || null,
+      chaveUrl: chaveSegura(String(chave || '').replace(/:post$|:reel$/, '')),
+      expiraEm,
+    };
+    const gravar = deps.registrarMedia;
+    if (gravar && typeof gravar.registrarMediaOferta === 'function') {
+      gravar.registrarMediaOferta(dados);
+    } else if (typeof gravar === 'function') {
+      gravar(dados);
+    } else {
+      // Produção (sem injeção): import dinâmico do banco, best-effort.
+      import('../database.js')
+        .then((m) => m.registrarMediaOferta(dados))
+        .catch((erro) => {
+          console.warn(`⚠️  Índice media->oferta falhou (publicação segue): ${erro.message}`);
+        });
+    }
   } catch (erro) {
     console.warn(`⚠️  Índice media->oferta falhou (publicação segue): ${erro.message}`);
   }

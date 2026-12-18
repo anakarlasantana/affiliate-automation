@@ -151,3 +151,10 @@ test('FEAT-030: o README ensina a liberar a porta 22 e o --porta do deploy', () 
   assert.match(readme, /--porta/, 'README precisa documentar --porta no deploy:vps');
   assert.match(readme, /ConnectTimeout/, 'README deve citar que o deploy tem timeout');
 });
+
+test('CA-8 (FEAT-031): README documenta o CTA "Comente QUERO" e o backfill', () => {
+  const readme = fs.readFileSync(path.join(RAIZ, 'README.md'), 'utf8');
+  assert.match(readme, /Comente QUERO/i, 'README deve citar o CTA Comente QUERO da arte');
+  assert.match(readme, /backfill:media|backfill-media-ofertas/, 'README deve citar o backfill');
+  assert.match(readme, /link na bio/i, 'mantem link na bio como fallback');
+});

@@ -55,7 +55,10 @@ export function precoCurto(valor) {
 export function ctaPorPalavra(palavra) {
   const alvo = String(palavra || '').trim();
   if (!alvo) return null;
-  return { principal: 'COMENTE', apoio: `${alvo} · link no direct` };
+  // FEAT-031: a arte TEM de dizer a palavra exata ("Comente QUERO") — "COMENTE"
+  // sozinho deixa o seguidor sem saber o que digitar e a meta cai. O texto cabe
+  // na faixa amarela (ajusta o tamanho da zona no template, ver story/post.json).
+  return { principal: `Comente ${alvo}`, apoio: `${alvo} · link no direct` };
 }
 
 /**

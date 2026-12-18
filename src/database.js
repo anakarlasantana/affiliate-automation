@@ -6,7 +6,10 @@ import Database from 'better-sqlite3';
 import path from 'node:path';
 import { DATA_DIR, inicioDoDiaOperacional } from './config.js';
 
-const db = new Database(path.join(DATA_DIR, 'ofertas.db'));
+// FEAT-031: `DB_PATH` permite aos testes usarem um banco temporário (não sujar o
+// `data/ofertas.db` de produção). Sem a env, é o banco de sempre.
+const caminhoBanco = process.env.DB_PATH || path.join(DATA_DIR, 'ofertas.db');
+const db = new Database(caminhoBanco);
 db.pragma('journal_mode = WAL');
 
 db.exec(`
@@ -325,4 +328,66 @@ export function listarFilaDb() {
 /** Remove um item da fila apos envio bem-sucedido. */
 export function removerDaFilaDb(id) {
   stmtFilaRemove.run(id);
+}
+
+/* ================= FEAT-031: backfill do acervo -> media_ofertas ================= */
+
+/**
+ * Deriva a linha de `media_ofertas` a partir de uma entrada do acervo.
+ * PURO: recebe `{chave, registro}` e devolve o objeto ou null (sem mediaId).
+ *
+ * Regras: `:post` -> IMAGE, `:reel` -> REEL, resto -> STORY; `expira_em` só p/
+ * STORY (publicadoEm + STORY_TTL_HORAS); `affiliate_url` = `link` do acervo.
+ *
+ * @param {string} chave
+ * @param {object} registro
+ * @param {{storyTtlHoras?:number}} [opcoes]
+ */
+export function derivarMediaOfertaDoAcervo(chave, registro, { storyTtlHoras = 48 } = {}) {
+  if (!chave || !registro || !registro.mediaId) return null;
+  const k = String(chave);
+  const formato = registro.formato || (k.includes(':') ? 'post' : 'story');
+  const postType = k.endsWith(':reel') || formato === 'reel'
+    ? 'REEL'
+    : k.endsWith(':post') || formato === 'post'
+      ? 'IMAGE'
+      : 'STORY';
+  const quando = Date.parse(registro.publicadoEm || '');
+  const ttlMs = Number(storyTtlHoras) > 0 ? Number(storyTtlHoras) * 3600_000 : 0;
+  const expiraEm =
+    postType === 'STORY' && Number.isFinite(quando) && ttlMs > 0
+      ? new Date(quando + ttlMs).toISOString().slice(0, 19).replace('T', ' ')
+      : null;
+  return {
+    mediaId: String(registro.mediaId),
+    postType,
+    chave: k,
+    titulo: registro.titulo || '',
+    affiliateUrl: registro.link || null,
+    chaveUrl: k.replace(/:post$|:reel$/, '').replace(/[^A-Za-z0-9_-]/g, '-'),
+    expiraEm,
+  };
+}
+
+/**
+ * Backfill: grava em `media_ofertas` o vínculo de TODAS as entradas do acervo
+ * que já foram publicadas (`publicadoEm`+`mediaId`). Idempotente (INSERT OR
+ * REPLACE por media_id). Devolve quantas linhas derivou.
+ *
+ * @param {Record<string, object>} acervo
+ * @param {{storyTtlHoras?:number}} [opcoes]
+ * @returns {{gravadas:number, ignoradas:number}}
+ */
+export function backfillMediaOfertasDoAcervo(acervo, opcoes = {}) {
+  let gravadas = 0;
+  let ignoradas = 0;
+  for (const [chave, registro] of Object.entries(acervo || {})) {
+    const dados = derivarMediaOfertaDoAcervo(chave, registro, opcoes);
+    if (!dados) {
+      ignoradas += 1;
+      continue;
+    }
+    if (registrarMediaOferta(dados)) gravadas += 1;
+  }
+  return { gravadas, ignoradas };
 }

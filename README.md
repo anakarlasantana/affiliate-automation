@@ -66,10 +66,18 @@ do produto certo na DM**, em segundos:
 - Sem **loop** (`is_echo` e comentário do próprio perfil são ignorados) e sem duplicar: a chave do
   evento (`comment:<id>` / `dm:<mid>`) é única (idempotência atômica).
 
+- **CTA na arte (FEAT-031)**: a faixa amarela do story/post mostra **`Comente QUERO`** (a ação E a
+  palavra exata, para o seguidor não ter dúvida do que digitar); a legenda traz a promessa
+  ("Comente QUERO e receba o link no Direct") e o apoio o subtexto (`QUERO · link no direct`).
+- **Backfill**: `npm run backfill:media -- --apply` reconstrói o índice `media_ofertas` a partir do
+  `acervo.json` (para publicações que já estão no ar). Sem `--apply` só relata.
+
 Configuração (`.env`): `CTA_PALAVRA=QUERO`, `DIRECT_PALAVRAS=QUERO,LINK`, `DIRETO_COMENTARIOS_ATIVO=1`,
 `STORY_TTL_HORAS=48`. No App da Meta é preciso assinar o campo **`comments`** no webhook e ter a
 permissão **`instagram_manage_comments`** (além de `instagram_basic`, `instagram_content_publish` e
-`instagram_manage_messages`). O webhook continua em `POST /webhooks/instagram`.
+`instagram_manage_messages`). O webhook continua em `POST /webhooks/instagram`. Para a Meta entregar
+`comments` de **seguidor comum** (não só admin/tester) o app precisa estar **Live** e com
+**Advanced Access** para `instagram_manage_comments`.
 
 ## Loja sem credencial = nada de link sem afiliação
 

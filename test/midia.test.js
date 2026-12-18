@@ -186,10 +186,10 @@ test('CA-5: o cupom usa o CTA ACHADOS DO GARIMPA', () => {
 
 /* ===== FEAT-029: CTA por palavra-chave na arte ===== */
 
-test('CA-2 (FEAT-029): com ctaPalavra o texto do story vira COMENTE + palavra', () => {
+test('CA-1 (FEAT-031): com ctaPalavra o CTA da arte e "Comente QUERO"', () => {
   const preco = { atual: 199, antigo: 299, desconto: 33 };
   const textos = textosDoStory(preco, 'oferta', { ctaPalavra: 'QUERO' });
-  assert.equal(textos.principal, 'COMENTE');
+  assert.equal(textos.principal, 'Comente QUERO', 'diz a acao E a palavra exata');
   assert.match(textos.apoio, /QUERO/);
   assert.match(textos.apoio, /direct/i);
 });

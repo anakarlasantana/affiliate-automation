@@ -284,7 +284,7 @@ test('FEAT-027 CA-7: .env.example documenta FONTE_STORY', () => {
 
 import { textosDoStory } from '../src/midia/compor.js';
 
-test('CA-2 (FEAT-029): CTA da arte usa COMENTE + palavra-chave quando ctaPalavra ativo', () => {
+test('CA-2 (FEAT-031): a arte desenha "Comente QUERO" e ele cabe na zona CTA', () => {
   const textos = textosDoStory(
     { atual: 279.9, antigo: 399, desconto: 30 },
     'oferta',
@@ -299,6 +299,11 @@ test('CA-2 (FEAT-029): CTA da arte usa COMENTE + palavra-chave quando ctaPalavra
     saida: '/tmp/story.jpg',
   });
   const filtro = args.join(' ');
-  assert.match(filtro, /COMENTE/, 'CTA por palavra-chave desenhado na arte');
+  assert.match(filtro, /Comente QUERO/, 'CTA por palavra-chave desenhado na arte');
   assert.doesNotMatch(filtro, /LINK NA BIO/, 'nao mostra o CTA legado quando ha palavra-chave');
+
+  // CA-2: cabe na largura do story (1080) com folga — 13 chars * ~0.55em * fonte.
+  const tamanhoCta = LAYOUT_VALIDO.cta.tamanho;
+  const larguraEstimada = 'Comente QUERO'.length * 0.58 * tamanhoCta;
+  assert.ok(larguraEstimada <= 1080 * 0.9, `CTA ${Math.round(larguraEstimada)}px nao cabe`);
 });

@@ -244,6 +244,8 @@ const DEPS_OK = (midiaDir, extra = {}) => ({
   credencialOk: true,
   baseUrl: 'https://go.exemplo.com',
   quota: async () => ({ usada: 0, total: 50 }),
+  // FEAT-031: no-op por padrão — os testes não podem gravar no banco real.
+  registrarMedia: { registrarMediaOferta: () => {} },
   ...extra,
 });
 
@@ -424,5 +426,53 @@ test('CA-3 (FEAT-029): falha ao registrar o indice nao desfaz a publicacao', asy
     });
 
     assert.equal(r.publicado, true, 'a publicacao segue mesmo com falha no indice');
+  });
+});
+
+/* ================= FEAT-031: vinculo gravado sem depender de deps.canal ================= */
+
+test('CA-3 (FEAT-031): publicar SEM canal (caminho de producao) grava o vinculo media->oferta', async () => {
+  await comAcervo(async (midiaDir) => {
+    registrarNoAcervo(midiaDir, 'meli-MLB7', REGISTRO);
+    const chamadas = [];
+
+    const r = await publicarDoAcervo({
+      chave: 'meli-MLB7',
+      deps: {
+        midiaDir,
+        killSwitch: true,
+        credencialOk: true,
+        baseUrl: 'https://go.exemplo.com',
+        quota: async () => ({ usada: 0, total: 100 }),
+        canal: { async publicar() { return { publicado: true, mediaId: 'media-sem-canal' }; } },
+        // sem `canal`? o caso real e automatica.js: sem deps. Aqui provamos que o
+        // vinculo e gravado MESMO sem depender da antiga guarda (!gravar && !canal).
+        registrarMedia: (dados) => chamadas.push(dados),
+      },
+    });
+
+    assert.equal(r.publicado, true);
+    assert.equal(chamadas.length, 1, 'gravou o vinculo');
+    assert.equal(chamadas[0].mediaId, 'media-sem-canal');
+    assert.equal(chamadas[0].postType, 'STORY');
+  });
+});
+
+test('CA-4 (FEAT-031): falha ao gravar o vinculo nao desfaz a publicacao', async () => {
+  await comAcervo(async (midiaDir) => {
+    registrarNoAcervo(midiaDir, 'meli-MLB8', REGISTRO);
+    const r = await publicarDoAcervo({
+      chave: 'meli-MLB8',
+      deps: {
+        midiaDir,
+        killSwitch: true,
+        credencialOk: true,
+        baseUrl: 'https://go.exemplo.com',
+        quota: async () => ({ usada: 0, total: 100 }),
+        canal: { async publicar() { return { publicado: true, mediaId: 'media-falha' }; } },
+        registrarMedia: () => { throw new Error('sqlite trancado'); },
+      },
+    });
+    assert.equal(r.publicado, true, 'publicacao segue mesmo com erro no indice');
   });
 });

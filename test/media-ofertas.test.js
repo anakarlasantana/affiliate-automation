@@ -1,19 +1,27 @@
 /**
  * media-ofertas.test.js — índice media_id -> oferta e TTL do STORY (FEAT-029 · CA-3, CA-4).
  *
- * Usa o SQLite real do projeto (data/ofertas.db). Os IDs de teste são únicos
- * (prefixo `t29-`) para não colidir com dados reais e são limpos ao final.
+ * Usa um SQLite TEMPORARIO (os.tmpdir()) via DB_PATH — nunca o data/ofertas.db
+ * de producao (FEAT-031 CA-5).
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-import {
+// FEAT-031 CA-5: este teste NAO pode gravar no data/ofertas.db real. `database.js`
+// le DB_PATH no import — apontamos para um arquivo temporario ANTES de importar.
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'media-ofertas-'));
+process.env.DB_PATH = path.join(TMP, 'ofertas.db');
+const banco = await import('../src/database.js');
+const {
   registrarMediaOferta,
   buscarMediaOferta,
   reservarInteracao,
   marcarInteracaoStatus,
   buscarInteracao,
-} from '../src/database.js';
+} = banco;
 
 let contador = 0;
 const idUnico = (tag) => `t29-${tag}-${process.pid}-${Date.now()}-${contador++}`;
@@ -86,4 +94,49 @@ test('CA-7 (FEAT-029): reservarInteracao e atomica (primeira vez true, depois fa
 
   marcarInteracaoStatus(chave, 'enviado');
   assert.equal(buscarInteracao(chave).status, 'enviado');
+});
+
+/* ================= FEAT-031: backfill acervo -> media_ofertas (CA-6) ================= */
+
+test('CA-6 (FEAT-031): derivarMediaOfertaDoAcervo deriva post_type/TTL por formato', async () => {
+  const mod = (await import('../src/database.js'));
+  const derivar = mod.derivarMediaOfertaDoAcervo;
+
+  const story = derivar('meli-MLB1', {
+    mediaId: 'm-story-1',
+    link: 'https://x/1',
+    titulo: 'Fone',
+    publicadoEm: '2026-12-18T10:00:00.000Z',
+  }, { storyTtlHoras: 48 });
+  assert.equal(story.postType, 'STORY');
+  assert.equal(story.mediaId, 'm-story-1');
+  assert.equal(story.affiliateUrl, 'https://x/1');
+  assert.equal(story.chaveUrl, 'meli-MLB1');
+  assert.ok(story.expiraEm, 'STORY expira');
+
+  const post = derivar('meli-MLB1:post', {
+    mediaId: 'm-post-1', formato: 'post', link: 'https://x/2', publicadoEm: '2026-12-18T10:00:00.000Z',
+  });
+  assert.equal(post.postType, 'IMAGE');
+  assert.equal(post.chaveUrl, 'meli-MLB1');
+  assert.equal(post.expiraEm, null, 'feed nao expira');
+
+  const reel = derivar('meli-MLB1:reel', { mediaId: 'm-reel-1', publicadoEm: '2026-12-18T10:00:00.000Z' });
+  assert.equal(reel.postType, 'REEL');
+
+  assert.equal(derivar('sem-media', { titulo: 'x' }), null, 'sem mediaId nao deriva');
+});
+
+test('CA-6 (FEAT-031): backfill grava o vinculo a partir do acervo', async () => {
+  const mod = (await import('../src/database.js'));
+  const acervo = {
+    'meli-BK1': { mediaId: 'bk-story-1', link: 'https://x/s', titulo: 'S', publicadoEm: '2026-12-18T10:00:00.000Z' },
+    'meli-BK1:post': { mediaId: 'bk-post-1', formato: 'post', link: 'https://x/p', publicadoEm: '2026-12-18T10:00:00.000Z' },
+    'sem-publicar': { titulo: 'x' },
+  };
+  const r = mod.backfillMediaOfertasDoAcervo(acervo, { storyTtlHoras: 48 });
+  assert.equal(r.gravadas, 2);
+  assert.equal(r.ignoradas, 1);
+  assert.equal(mod.buscarMediaOferta('bk-story-1').chave, 'meli-BK1');
+  assert.equal(mod.buscarMediaOferta('bk-post-1').post_type, 'IMAGE');
 });
