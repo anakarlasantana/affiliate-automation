@@ -56,6 +56,7 @@ export async function recomporStory({ midiaDir, chave, registro = {}, preco, dep
   const textos = textosDoStory(
     { atual: Number(preco), antigo: null, desconto: null },
     config.publicacao.goDestino || 'grupo',
+    { ctaPalavra: config.publicacao.ctaPalavra },
   );
   if (!textos) return { ok: false, arquivo: null, motivo: 'sem-preco' };
 

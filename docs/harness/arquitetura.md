@@ -229,3 +229,30 @@ visitante
 
 A legenda (FEAT-014) é montada por regra: gancho ≤125 chars com produto e preço, desconto calculado,
 cupom quando existir, CTA coerente com `GO_DESTINO` e até 10 hashtags.
+
+## CTA por palavra-chave e entrega via webhook (FEAT-029)
+
+```
+publicacao (story/post/reel)
+   └─ media_publish -> mediaId
+        └─ registrarMediaOferta() .......... tabela media_ofertas (PK media_id)
+             media_id -> {post_type, chave, titulo, affiliate_url, chave_url, expira_em}
+             STORY expira em STORY_TTL_HORAS (48h); feed/reel nunca expira
+
+webhook POST /webhooks/instagram  (mesma assinatura X-Hub-Signature-256)
+   ├─ field=comments  -> private reply  (recipient:{comment_id})    [Feed/Reels]
+   └─ messages (reply_to.story.id) -> DM (recipient:{id: sender.id}) [Story]
+
+   lerEventos()  -> lista tipada (dm | comment)               src/canais/direct.js
+   decidirDisparo() -> {enviar, motivo, link}  (PURA)         src/canais/disparo.js
+   reservarInteracao('comment:<id>'|'dm:<mid>') -> idempotencia  tabela interacoes_respondidas
+   enviarPrivateReply() / enviarMensagem()                    src/canais/instagram.js
+
+   fallback: affiliate_url -> /go/<chave_url> -> /go (oferta atual) -> descarta
+   filtros: is_echo, comentario do proprio perfil (IG_USER_ID), palavra-chave, TTL do STORY
+```
+
+`media_ofertas` é a fonte do lookup (por `media_id`, O(1)); o `acervo.json` continua como está. A
+DM sai direto pela Graph API (fora da fila anti-ban do WhatsApp). A resposta pública no comentário
+(`<comment_id>/replies`) é opcional (flag) e roda **depois** da DM. O CTA por palavra-chave (`QUERO`)
+é configurável (`CTA_PALAVRA`) e o `link na bio` segue como fallback.

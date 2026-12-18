@@ -183,3 +183,19 @@ test('CA-5: o cupom usa o CTA ACHADOS DO GARIMPA', () => {
   assert.equal(CTAS.grupo.principal, 'ENTRE NO GRUPO');
   assert.equal(CTAS.oferta.principal, 'LINK NA BIO');
 });
+
+/* ===== FEAT-029: CTA por palavra-chave na arte ===== */
+
+test('CA-2 (FEAT-029): com ctaPalavra o texto do story vira COMENTE + palavra', () => {
+  const preco = { atual: 199, antigo: 299, desconto: 33 };
+  const textos = textosDoStory(preco, 'oferta', { ctaPalavra: 'QUERO' });
+  assert.equal(textos.principal, 'COMENTE');
+  assert.match(textos.apoio, /QUERO/);
+  assert.match(textos.apoio, /direct/i);
+});
+
+test('CA-2 (FEAT-029): sem ctaPalavra a arte mantem o CTA legado', () => {
+  const preco = { atual: 99 };
+  assert.equal(textosDoStory(preco, 'oferta').principal, 'LINK NA BIO');
+  assert.equal(textosDoStory(preco, 'oferta', { ctaPalavra: '' }).principal, 'LINK NA BIO');
+});

@@ -417,6 +417,40 @@ const config = {
     /** Resposta automática no Direct (FEAT-005) */
     diretoAtivo: /^(1|true|sim|on)$/i.test(process.env.DIRETO_ATIVO || ''),
     palavraDireto: (process.env.DIRECT_PALAVRA || 'LINK').trim(),
+    /**
+     * FEAT-029: CTA por palavra-chave. Quando definida (ex.: `QUERO`), legendas e
+     * arte convidam a comentar/responder a palavra-chave e o link vai pelo Direct,
+     * em vez do \"link na bio\". Vazia = mantem o CTA legado (link na bio).
+     */
+    ctaPalavra: (process.env.CTA_PALAVRA || '').trim(),
+    /**
+     * FEAT-029: palavras que disparam a entrega do link no Direct. Lista
+     * separada por virgula (`QUERO,LINK`). Sem valor, cai em `palavraDireto`.
+     */
+    palavrasDireto: (process.env.DIRECT_PALAVRAS || '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean),
+    /**
+     * FEAT-029: motor de comentario (Feed/Reels via webhook `comments`).
+     * Desligado por padrao: sem `instagram_manage_comments` no token nada sai.
+     */
+    diretoComentariosAtivo: /^(1|true|sim|on)$/i.test(
+      process.env.DIRETO_COMENTARIOS_ATIVO || '',
+    ),
+    /**
+     * FEAT-029: respondo publico no comentario (\"te respondi no direct\").
+     * Sempre DEPOIS e em paralelo a DM; desligado por padrao (anti-spam).
+     */
+    respostaPublicaComentario: /^(1|true|sim|on)$/i.test(
+      process.env.RESPOSTA_PUBLICA_COMENTARIO || '',
+    ),
+    /**
+     * FEAT-029: TTL do vinculo `media_id -> oferta` para STORY (horas). O story
+     * some em 24h, mas guardamos 48h para a DM nao falhar na janela do reply.
+     * 0 desliga a expiracao. Feed/Reels nao expiram.
+     */
+    storyTtlHoras: Math.max(0, parseInt(process.env.STORY_TTL_HORAS ?? '48', 10)),
     /** Porta do servidor de mídia/redirecionador/webhook */
     porta: parseInt(process.env.PORT || '3000', 10),
   },

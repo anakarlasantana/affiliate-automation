@@ -27,12 +27,15 @@ import {
 import {
   dentroDaJanela,
   deveResponder,
+  deveResponderAlguma,
   jaRespondido,
   lerEvento,
+  lerEventos,
   marcarRespondido,
   montarResposta,
   validarAssinatura,
 } from './canais/direct.js';
+import { decidirDisparo, resolverLink } from './canais/disparo.js';
 
 const TIPOS = {
   '.jpg': 'image/jpeg',
@@ -76,8 +79,110 @@ export function criarServidor({
   obterChaveAtual = () => null,
   aoMarcar = () => {},
   avisar = () => {},
+  // FEAT-029: motor de entrega por palavra-chave (tudo injetável para o teste).
+  buscarMediaOferta = () => null,
+  reservarInteracao = () => true,
+  marcarStatus = () => {},
+  enviarPrivateReply = async () => {},
+  responderPublico = async () => {},
 } = {}) {
   const publicacao = config?.publicacao || {};
+  const instagram = config?.instagram || {};
+
+  /** Lista de palavras-chave que disparam o Direct (FEAT-029). */
+  function palavrasDoDisparo() {
+    const lista = Array.isArray(publicacao.palavrasDireto) ? publicacao.palavrasDireto : [];
+    return lista.length ? lista : [publicacao.palavraDireto || 'LINK'];
+  }
+
+  /** Fallback quando o media nao tem oferta: link curto da oferta do momento, ou grupo. */
+  function fallbackDoDisparo() {
+    return linkCurto(config, obterChaveAtual()) || config?.whatsapp?.meuGrupoLink || null;
+  }
+
+  /**
+   * FEAT-029: trata UM evento (comentario ou dm) pelo motor de palavra-chave.
+   * Idempotente por chave do evento; devolve nada (efeito: DM via API injetada).
+   */
+  function dispararEvento(evento, { comentariosAtivo } = {}) {
+    const ehComentario = evento.tipo === 'comment';
+    if (ehComentario && !comentariosAtivo) return;
+    if (!ehComentario && !publicacao.diretoAtivo) return;
+
+    // Palavra-chave (aceita lista; acento/caixa normalizados no deveResponder).
+    if (!deveResponderAlguma(evento.texto, palavrasDoDisparo())) return;
+
+    // Chave do evento: comment:<id> ou dm:<mid>. Reserva atômica = idempotencia.
+    const chaveEvento = ehComentario ? `comment:${evento.commentId}` : `dm:${evento.mid}`;
+    if (!chaveEvento || chaveEvento.endsWith(':null') || chaveEvento.endsWith(':undefined')) return;
+
+    const mediaId = ehComentario ? evento.mediaId : evento.storyId || evento.mediaId || null;
+    const oferta = mediaId ? buscarMediaOferta(mediaId) : null;
+
+    // Janela de 24h so se aplica ao DM (o comentario tem a propria janela da Meta).
+    const janelaOk = ehComentario ? true : dentroDaJanela(evento.quando);
+
+    // Decide ANTES de reservar (auto-loop/echo/duplicado nao sujam a tabela).
+    const decisao = decidirDisparo({
+      evento,
+      palavras: palavrasDoDisparo(),
+      igUserId: instagram.userId || null,
+      jaReservada: false,
+      oferta,
+      fallback: fallbackDoDisparo(),
+      linkCurto: (ch) => linkCurto(config, ch),
+      dentroDaJanela: janelaOk,
+    });
+
+    if (!decisao.enviar) {
+      avisar(`Direto: descartado (${decisao.motivo})`);
+      return;
+    }
+
+    // Reserva atomica: se ja existia, outra entrega venceu — nao duplica.
+    if (!reservarInteracao(chaveEvento, {
+      tipo: ehComentario ? 'COMMENT' : 'DM',
+      igsid: evento.igsid || evento.autorId || null,
+      mediaId,
+    })) {
+      return;
+    }
+
+    const texto = montarResposta(decisao.link);
+    const envio = ehComentario
+      ? enviarPrivateReply({ commentId: evento.commentId, texto })
+      : enviarDirect({ igsid: evento.igsid, texto });
+
+    Promise.resolve(envio)
+      .then(() => {
+        marcarStatus(chaveEvento, 'enviado');
+        // Resposta publica no comentario: SEMPRE depois e sem esperar (nao atrasa a DM).
+        if (ehComentario && publicacao.respostaPublicaComentario) {
+          Promise.resolve(
+            responderPublico({ commentId: evento.commentId, texto: 'Te respondi no direct 🚀' }),
+          ).catch((erro) => avisar(`Direto: resposta publica falhou (${erro.message})`));
+        }
+      })
+      .catch((erro) => {
+        marcarStatus(chaveEvento, 'erro');
+        avisar(`Direto: falha ao enviar (${erro.message})`);
+      });
+  }
+
+  /**
+   * FEAT-029: processa o payload novo (comments + messages) quando ha motor.
+   * Mantem o caminho legado do Direct intacto para o caso sem config FEAT-029.
+   */
+  function processarEventos(payload) {
+    const comentariosAtivo = Boolean(publicacao.diretoComentariosAtivo);
+    for (const evento of lerEventos(payload)) {
+      try {
+        dispararEvento(evento, { comentariosAtivo });
+      } catch (erro) {
+        avisar(`Direto: evento ignorado (${erro.message})`);
+      }
+    }
+  }
 
   /** Destino padrão (bio sem chave): grupo ou oferta do momento. */
   function destinoConfigurado() {
@@ -180,8 +285,20 @@ export function criarServidor({
 
       setImmediate(() => {
         try {
-          const atualizados = processarDirect(JSON.parse(corpoCru), respondidos);
-          for (const chave of Object.keys(atualizados)) respondidos[chave] = atualizados[chave];
+          const payload = JSON.parse(corpoCru);
+          // FEAT-029: motor novo (comments + messages por palavra-chave).
+          // Roda quando ha config de palavra-chave ou comentario ligado; o
+          // caminho legado do Direct continua abaixo para o fluxo antigo.
+          const motorNovoAtivo =
+            Boolean(publicacao.diretoComentariosAtivo) ||
+            Boolean(publicacao.ctaPalavra) ||
+            (Array.isArray(publicacao.palavrasDireto) && publicacao.palavrasDireto.length > 0);
+          if (motorNovoAtivo) {
+            processarEventos(payload);
+          } else {
+            const atualizados = processarDirect(payload, respondidos);
+            for (const chave of Object.keys(atualizados)) respondidos[chave] = atualizados[chave];
+          }
         } catch (erro) {
           avisar(`Direct: payload inválido (${erro.message})`);
         }
@@ -249,16 +366,24 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     // com idempotência só em memória, em vez de morrer no boot.
     let listarDirectRespondidos = () => [];
     let marcarDirectRespondido = () => false;
+    let buscarMediaOferta = () => null;
+    let reservarInteracao = () => true;
+    let marcarInteracaoStatus = () => false;
     try {
       const banco = await import('./database.js');
       listarDirectRespondidos = banco.listarDirectRespondidos;
       marcarDirectRespondido = banco.marcarDirectRespondido;
+      buscarMediaOferta = banco.buscarMediaOferta;
+      reservarInteracao = banco.reservarInteracao;
+      marcarInteracaoStatus = banco.marcarInteracaoStatus;
     } catch (erro) {
       console.log(`   ⚠️  SQLite indisponível (${erro.message.split('\n')[0]})`);
       console.log('      idempotência do Direct fica só em memória nesta execução');
     }
 
-    const { enviarMensagem } = await import('./canais/instagram.js');
+    const { enviarMensagem, enviarPrivateReply, responderComentario } = await import(
+      './canais/instagram.js'
+    );
 
     // Idempotência sobrevive ao restart: a Meta reenvia webhook.
     const respondidos = {};
@@ -274,6 +399,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           console.log(`   🧪 (ensaio) Direct para ${igsid}:`);
           console.log(`      ${texto.replace(/\n/g, '\n      ')}`);
         };
+    // FEAT-029: private reply (comentario) e resposta publica — ensaio sem token.
+    const enviarPrivateReplyFn = tokenOk
+      ? ({ commentId, texto }) => enviarPrivateReply(config.instagram, { commentId, texto })
+      : async ({ commentId, texto }) => {
+          console.log(`   🧪 (ensaio) Private reply ao comentario ${commentId}:`);
+          console.log(`      ${texto.replace(/\n/g, '\n      ')}`);
+        };
+    const responderPublicoFn = tokenOk
+      ? ({ commentId, texto }) => responderComentario(config.instagram, { commentId, texto })
+      : async ({ commentId, texto }) => {
+          console.log(`   🧪 (ensaio) Resposta publica ao comentario ${commentId}: ${texto}`);
+        };
 
     const porta = config.publicacao.porta;
     const arquivoDestinos = path.join(config.caminhos.data, 'go-destinos.json');
@@ -284,6 +421,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       destinos,
       respondidos,
       enviarDirect,
+      enviarPrivateReply: enviarPrivateReplyFn,
+      responderPublico: responderPublicoFn,
+      buscarMediaOferta,
+      reservarInteracao,
+      marcarStatus: marcarInteracaoStatus,
       // Link da bio (`GET /go` sem chave) → story publicado mais recentemente.
       // Lê o acervo a CADA request: o story pode ser publicado depois do boot.
       obterChaveAtual: () => chavePublicadaRecente(config.publicacao.midiaDir),
@@ -294,6 +436,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.log('   GET  /go/<chave>  ·  GET /midia/<arquivo>  ·  POST /webhooks/instagram');
       console.log(`   Destinos: ${Object.keys(destinos).length} chave(s) em ${arquivoDestinos}`);
       console.log(`   Direct: ${tokenOk ? 'token presente' : 'ENSAIO (sem token)'} · ${Object.keys(respondidos).length} já respondida(s)`);
+      if (config.publicacao.diretoComentariosAtivo || config.publicacao.ctaPalavra) {
+        console.log(
+          `   FEAT-029: palavra-chave "${config.publicacao.ctaPalavra || '—'}" · ` +
+            `comentar=${config.publicacao.diretoComentariosAtivo ? 'on' : 'off'} · ` +
+            `resposta publica=${config.publicacao.respostaPublicaComentario ? 'on' : 'off'}`,
+        );
+      }
       if (!config.publicacao.baseUrl) {
         console.log('   ⚠️  PUBLIC_BASE_URL vazio — a Meta não conseguirá baixar a mídia');
       }

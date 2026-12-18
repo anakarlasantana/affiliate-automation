@@ -42,13 +42,33 @@ export function precoCurto(valor) {
 }
 
 /**
+ * FEAT-029: CTA por palavra-chave (ex.: QUERO).
+ *
+ * POR QUE existe: \"link na bio\" tem alto atrito (o seguidor precisa parar o
+ * feed/story, abrir o perfil e clicar). Convidar a COMENTAR/RESPONDER uma
+ * palavra-chave dispara o link no Direct em segundos. O texto é fixo (curto)
+ * porque a arte do story só comporta um CTA curto; a palavra vem do config.
+ *
+ * @param {string} palavra
+ * @returns {{principal:string, apoio:string}}
+ */
+export function ctaPorPalavra(palavra) {
+  const alvo = String(palavra || '').trim();
+  if (!alvo) return null;
+  return { principal: 'COMENTE', apoio: `${alvo} · link no direct` };
+}
+
+/**
  * Textos do criativo. Preço é obrigatório: sem ele a oferta não vira story
  * (decisão de produto — story sem valor não converte).
+ *
+ * FEAT-029: quando `ctaPalavra` é informado (nas opções), o CTA vira o convite
+ * por palavra-chave; sem ele o comportamento legado (link na bio) é mantido.
  */
-export function textosDoStory(preco, destino = 'grupo') {
+export function textosDoStory(preco, destino = 'grupo', { ctaPalavra } = {}) {
   if (!preco || !Number.isFinite(preco.atual)) return null;
 
-  const cta = CTAS[destino] || CTAS.grupo;
+  const cta = ctaPorPalavra(ctaPalavra) || CTAS[destino] || CTAS.grupo;
   const de =
     Number.isFinite(preco.antigo) && preco.antigo > preco.atual
       ? `de ${precoCurto(preco.antigo)}${preco.desconto ? ` (-${preco.desconto}%)` : ''}`

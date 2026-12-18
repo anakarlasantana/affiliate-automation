@@ -77,6 +77,145 @@ export function listarDirectRespondidos(horas = 24) {
     .all(`-${janela} hours`);
 }
 
+/* ================= FEAT-029: media_id -> oferta e idempotencia ================= */
+
+/**
+ * Índice `media_id -> oferta` (FEAT-029).
+ *
+ * POR QUE existe: quando alguém comenta (Feed/Reels) ou responde ao Story, a
+ * Meta manda o `media.id` — precisamos saber QUAL oferta/link gerou aquela
+ * interação. O `acervo.json` é por chave de produto (e um mesmo produto tem
+ * story, post e reel, cada um com seu mediaId); varre-lo por mediaId seria
+ * O(n). Aqui o mediaId é chave primária: lookup O(1). Guarda só o mínimo
+ * (sem conteúdo do usuário) — retenção mínima por LGPD.
+ *
+ * `expira_em`: preenchido só para STORY (TTL configurável); feed/reel = NULL.
+ */
+db.exec(`
+  CREATE TABLE IF NOT EXISTS media_ofertas (
+    media_id TEXT PRIMARY KEY,
+    post_type TEXT NOT NULL,
+    chave TEXT NOT NULL,
+    titulo TEXT,
+    affiliate_url TEXT,
+    chave_url TEXT,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    expira_em TIMESTAMP
+  );
+`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_media_ofertas_expira ON media_ofertas (expira_em)');
+
+/**
+ * Idempotência unificada do motor de interação (FEAT-029): cobre comentário
+ * (`comment:<id>`) e DM (`dm:<mid>`). A chave do evento é única (INSERT OR
+ * IGNORE), então reenvio da Meta nunca gera DM nem resposta duplicada.
+ */
+db.exec(`
+  CREATE TABLE IF NOT EXISTS interacoes_respondidas (
+    chave_evento TEXT PRIMARY KEY,
+    tipo TEXT NOT NULL,
+    igsid TEXT,
+    media_id TEXT,
+    status TEXT NOT NULL DEFAULT 'pendente',
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  );
+`);
+
+const stmtMediaInsere = db.prepare(
+  `INSERT OR REPLACE INTO media_ofertas
+     (media_id, post_type, chave, titulo, affiliate_url, chave_url, criado_em, expira_em)
+   VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)`,
+);
+const stmtMediaBusca = db.prepare('SELECT * FROM media_ofertas WHERE media_id = ? LIMIT 1');
+const stmtInteracaoInsere = db.prepare(
+  `INSERT OR IGNORE INTO interacoes_respondidas (chave_evento, tipo, igsid, media_id)
+   VALUES (?, ?, ?, ?)`,
+);
+const stmtInteracaoStatus = db.prepare(
+  `UPDATE interacoes_respondidas
+      SET status = ?, atualizado_em = CURRENT_TIMESTAMP
+    WHERE chave_evento = ?`,
+);
+const stmtInteracaoBusca = db.prepare(
+  'SELECT * FROM interacoes_respondidas WHERE chave_evento = ? LIMIT 1',
+);
+
+/**
+ * Registra o vínculo `media_id -> oferta` ao publicar. Idempotente por mediaId
+ * (INSERT OR REPLACE) — republicar o mesmo mediaId só atualiza metadados.
+ *
+ * @param {{mediaId:string, postType?:string, chave:string, titulo?:string,
+ *   affiliateUrl?:string|null, chaveUrl?:string|null, expiraEm?:string|null,
+ *   criadoEm?:string|null}} dados
+ * @returns {boolean} true se gravou
+ */
+export function registrarMediaOferta({
+  mediaId,
+  postType = 'IMAGE',
+  chave,
+  titulo = '',
+  affiliateUrl = null,
+  chaveUrl = null,
+  expiraEm = null,
+  criadoEm = null,
+} = {}) {
+  if (!mediaId || !chave) return false;
+  stmtMediaInsere.run(
+    String(mediaId),
+    String(postType),
+    String(chave),
+    titulo || null,
+    affiliateUrl || null,
+    chaveUrl || null,
+    criadoEm || null,
+    expiraEm || null,
+  );
+  return true;
+}
+
+/**
+ * Busca a oferta de um mediaId. Aplica o TTL de STORY:
+ * `expira_em` preenchido e já vencido -> devolve `{ ..., expirado: true }`.
+ * Feed/Reel têm `expira_em` NULL e nunca expiram.
+ *
+ * @param {string} mediaId
+ * @param {{agora?:Date|number}} [opcoes]
+ * @returns {object|null}
+ */
+export function buscarMediaOferta(mediaId, { agora = new Date() } = {}) {
+  if (!mediaId) return null;
+  const linha = stmtMediaBusca.get(String(mediaId));
+  if (!linha) return null;
+
+  const expira = linha.expira_em ? Date.parse(`${linha.expira_em}Z`) : null;
+  const agoraMs = agora instanceof Date ? agora.getTime() : Number(agora);
+  const expirado =
+    Number.isFinite(expira) && expira <= (Number.isFinite(agoraMs) ? agoraMs : Date.now());
+  return { ...linha, expirado };
+}
+
+/**
+ * Idempotência atômica: tenta reservar a chave do evento.
+ * @returns {boolean} true = primeira vez (pode responder); false = já tratado.
+ */
+export function reservarInteracao(chaveEvento, { tipo = 'DM', igsid = null, mediaId = null } = {}) {
+  if (!chaveEvento) return false;
+  return stmtInteracaoInsere.run(chaveEvento, tipo, igsid, mediaId).changes > 0;
+}
+
+/** Atualiza o status de uma interação (`pendente`/`enviado`/`erro`/`ignorado`). */
+export function marcarInteracaoStatus(chaveEvento, status) {
+  if (!chaveEvento || !status) return false;
+  return stmtInteracaoStatus.run(status, chaveEvento).changes > 0;
+}
+
+/** Lê uma interação pela chave (para testes/diagnóstico). */
+export function buscarInteracao(chaveEvento) {
+  if (!chaveEvento) return null;
+  return stmtInteracaoBusca.get(chaveEvento) || null;
+}
+
 // Migração idempotente: `contabiliza` separa DEDUPLICAÇÃO (0) de ENVIO (1).
 
 // Antes, cada oferta gravava 2 linhas (URL limpa + chave do produto) e as duas

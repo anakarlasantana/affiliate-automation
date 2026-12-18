@@ -279,3 +279,26 @@ test('FEAT-027 CA-7: .env.example documenta FONTE_STORY', () => {
   assert.match(env, /FONTE_STORY=/);
   assert.match(env, /monoespacada/i, 'deve explicar o defeito da fonte monoespacada');
 });
+
+/* ================= FEAT-029 CA-2: CTA por palavra-chave na arte ================= */
+
+import { textosDoStory } from '../src/midia/compor.js';
+
+test('CA-2 (FEAT-029): CTA da arte usa COMENTE + palavra-chave quando ctaPalavra ativo', () => {
+  const textos = textosDoStory(
+    { atual: 279.9, antigo: 399, desconto: 30 },
+    'oferta',
+    { ctaPalavra: 'QUERO' },
+  );
+  const args = montarArgsComTemplate({
+    base: '/arte/story-base.png',
+    foto: '/tmp/foto.jpg',
+    dimensoesFoto: { largura: 500, altura: 500 },
+    layout: LAYOUT_VALIDO,
+    textos: { titulo: 'Fone JBL', preco: textos.preco, de: textos.de, principal: textos.principal },
+    saida: '/tmp/story.jpg',
+  });
+  const filtro = args.join(' ');
+  assert.match(filtro, /COMENTE/, 'CTA por palavra-chave desenhado na arte');
+  assert.doesNotMatch(filtro, /LINK NA BIO/, 'nao mostra o CTA legado quando ha palavra-chave');
+});

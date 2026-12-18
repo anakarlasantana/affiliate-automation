@@ -102,3 +102,83 @@ export function montarResposta(link, { aviso = '🤖 Atendimento automático' } 
   if (!link) throw new Error('link obrigatório na resposta');
   return `${aviso}\n\nAqui está a oferta 👇\n${link}`;
 }
+
+/* ================= FEAT-029: comentarios e eventos multiplos ================= */
+
+/**
+ * A pessoa usou ALGUMA das palavras-chave? Reusa `deveResponder` para o casamento
+ * (acento/caixa/boundary). Aceita string ou lista; string = 1 elemento.
+ */
+export function deveResponderAlguma(texto, palavras = 'LINK') {
+  const lista = Array.isArray(palavras) ? palavras : [palavras];
+  return lista.some((p) => deveResponder(texto, p));
+}
+
+/**
+ * Extrai o comentario de um `change` do campo `comments`.
+ *
+ * Payload da Meta (webhook `comments`): `entry[].changes[].value` traz
+ * `{ id, text, from:{id,username}, media:{id,media_product_type} }`.
+ *
+ * @returns {{commentId:string, texto:string, mediaId:string|null, autorId:string|null, quando:number|null}|null}
+ */
+export function lerComentario(change) {
+  const valor = change?.value;
+  if (!valor) return null;
+
+  const commentId = valor.id || null;
+  if (!commentId) return null;
+
+  return {
+    commentId: String(commentId),
+    texto: valor.text || '',
+    mediaId: valor.media?.id ? String(valor.media.id) : null,
+    autorId: valor.from?.id ? String(valor.from.id) : null,
+    quando: Number.isFinite(Number(change?.time ?? valor.time))
+      ? Number(change?.time ?? valor.time)
+      : null,
+  };
+}
+
+/**
+ * Le TODOS os eventos de um payload de webhook, tipados.
+ *
+ * POR QUE existe: o mesmo POST traz `messaging[]` (DM/reply-to-story) e
+ * `changes[]` (comentarios), e pode haver varios por entry. O `lerEvento`
+ * antigo lê so o primeiro — este cobre o motor novo sem quebra-lo.
+ *
+ * @returns {Array<{tipo:'dm', igsid:string, texto:string, mid:string|null,
+ *   quando:number|null, respostaStory:boolean, storyId:string|null}
+ *   | {tipo:'comment', commentId:string, texto:string, mediaId:string|null,
+ *      autorId:string|null, quando:number|null}>}
+ */
+export function lerEventos(payload) {
+  const eventos = [];
+  const entries = Array.isArray(payload?.entry) ? payload.entry : [];
+
+  for (const entry of entries) {
+    for (const evento of Array.isArray(entry?.messaging) ? entry.messaging : []) {
+      const msg = evento?.message;
+      if (!msg || msg.is_echo) continue;
+      const igsid = evento?.sender?.id || null;
+      if (!igsid) continue;
+      eventos.push({
+        tipo: 'dm',
+        igsid: String(igsid),
+        texto: msg.text || '',
+        mid: msg.mid || null,
+        quando: Number.isFinite(Number(evento.timestamp)) ? Number(evento.timestamp) : null,
+        respostaStory: Boolean(msg.reply_to?.story),
+        storyId: msg.reply_to?.story?.id ? String(msg.reply_to.story.id) : null,
+      });
+    }
+
+    for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
+      if (change?.field !== 'comments') continue;
+      const comentario = lerComentario(change);
+      if (comentario) eventos.push({ tipo: 'comment', ...comentario });
+    }
+  }
+
+  return eventos;
+}

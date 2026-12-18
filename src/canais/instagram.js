@@ -114,6 +114,53 @@ export async function enviarMensagem(ig, { igsid, texto }, { http = axios } = {}
   return data?.message_id || null;
 }
 
+/**
+ * FEAT-029: private reply — envia a DM a quem comentou o post.
+ *
+ * POR QUE `recipient:{comment_id}`: a Messaging API aceita o id do comentário
+ * como destinatário (a pessoa comentou = falou primeiro), então o link sai no
+ * Direct sem precisar do IGSID. É o que entrega o link do Feed/Reels em segundos.
+ *
+ * @param {object} ig config.instagram
+ * @param {{commentId:string, texto:string}} dados
+ * @returns {Promise<string|null>} message_id
+ */
+export async function enviarPrivateReply(ig, { commentId, texto }, { http = axios } = {}) {
+  if (!commentId) throw new Error('commentId obrigatório');
+  if (!texto) throw new Error('texto obrigatório');
+
+  const { data } = await http.post(
+    urlGrafo(ig, `${ig.userId}/messages`),
+    { recipient: { comment_id: commentId }, message: { text: texto } },
+    { params: { access_token: ig.token }, timeout: 20_000 },
+  );
+
+  return data?.message_id || null;
+}
+
+/**
+ * FEAT-029: resposta PÚBLICA no comentário ("te respondi no direct").
+ *
+ * POR QUE opcional: engajamento (mais um comentário no post), feito SEMPRE
+ * depois da DM. Exige `instagram_manage_comments`. Endpoint `POST /<comment_id>/replies`.
+ *
+ * @param {object} ig
+ * @param {{commentId:string, texto:string}} dados
+ * @returns {Promise<string|null>} id da resposta
+ */
+export async function responderComentario(ig, { commentId, texto }, { http = axios } = {}) {
+  if (!commentId) throw new Error('commentId obrigatório');
+  if (!texto) throw new Error('texto obrigatório');
+
+  const { data } = await http.post(
+    urlGrafo(ig, `${commentId}/replies`),
+    null,
+    { params: { message: texto, access_token: ig.token }, timeout: 20_000 },
+  );
+
+  return data?.id || null;
+}
+
 
 /* ================= Feed: post, carrossel e reels (FEAT-013) ================= */
 

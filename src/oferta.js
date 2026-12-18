@@ -78,6 +78,7 @@ export async function registrarOferta({
   const textos = textosDoStory(
     { atual: valorPreco, antigo: null, desconto: null },
     destino || cfg.publicacao.goDestino || 'grupo',
+    { ctaPalavra: cfg.publicacao.ctaPalavra },
   );
   if (!textos) {
     return { chave: chaveUrl, destino: Boolean(link), acervo: false, motivo: 'sem-preco' };

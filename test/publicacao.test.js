@@ -363,3 +363,66 @@ test('CA-9: o chamador do story passa o formato (bug de 28/11)', () => {
     );
   }
 });
+
+/* ================= FEAT-029: persistencia do media_id ================= */
+
+test('CA-3 (FEAT-029): publicar story registra media_id -> oferta (best-effort)', async () => {
+  await comAcervo(async (midiaDir) => {
+    registrarNoAcervo(midiaDir, 'meli-MLB1', REGISTRO);
+    const chamadas = [];
+
+    const r = await publicarDoAcervo({
+      chave: 'meli-MLB1',
+      deps: {
+        midiaDir,
+        killSwitch: true,
+        credencialOk: true,
+        baseUrl: 'https://go.exemplo.com',
+        quota: async () => ({ usada: 0, total: 100 }),
+        canal: {
+          async publicar() {
+            return { publicado: true, mediaId: 'media-story-1' };
+          },
+        },
+        registrarMedia: { registrarMediaOferta: (d) => chamadas.push(d) },
+      },
+    });
+
+    assert.equal(r.publicado, true);
+    assert.equal(chamadas.length, 1, 'registrou o vinculo media->oferta');
+    assert.equal(chamadas[0].mediaId, 'media-story-1');
+    assert.equal(chamadas[0].postType, 'STORY');
+    assert.equal(chamadas[0].chave, 'meli-MLB1');
+    assert.equal(chamadas[0].affiliateUrl, REGISTRO.link, 'guarda o nosso link de afiliado');
+    assert.ok(chamadas[0].expiraEm, 'STORY tem expiracao (TTL)');
+  });
+});
+
+test('CA-3 (FEAT-029): falha ao registrar o indice nao desfaz a publicacao', async () => {
+  await comAcervo(async (midiaDir) => {
+    registrarNoAcervo(midiaDir, 'meli-MLB2', REGISTRO);
+
+    const r = await publicarDoAcervo({
+      chave: 'meli-MLB2',
+      deps: {
+        midiaDir,
+        killSwitch: true,
+        credencialOk: true,
+        baseUrl: 'https://go.exemplo.com',
+        quota: async () => ({ usada: 0, total: 100 }),
+        canal: {
+          async publicar() {
+            return { publicado: true, mediaId: 'media-story-2' };
+          },
+        },
+        registrarMedia: {
+          registrarMediaOferta: () => {
+            throw new Error('sqlite trancado');
+          },
+        },
+      },
+    });
+
+    assert.equal(r.publicado, true, 'a publicacao segue mesmo com falha no indice');
+  });
+});

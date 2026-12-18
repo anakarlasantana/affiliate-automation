@@ -50,6 +50,27 @@ para o produto, e `GET /go` (sem chave) aponta para a **oferta publicada mais re
 - ⚠️ **A Meta baixa a mídia por HTTPS.** `PUBLIC_BASE_URL` precisa ser um host **estável**
   (domínio próprio ou `sslip.io`); túnel efêmero derruba a publicação (`erro 9004`) e o link da bio.
 
+### CTA por palavra-chave e entrega do link no Direct (FEAT-029)
+
+O `link na bio` continua sendo o **fallback**, mas o CTA principal passa a convidar a
+**comentar/responder a palavra-chave** (padrão `QUERO`). Quem interage recebe o **link de afiliado
+do produto certo na DM**, em segundos:
+
+- **Feed/Reels → comentário**: o webhook `comments` identifica o `media.id`, procura a oferta no
+  índice `media_ofertas` e manda uma **private reply** (`recipient: { comment_id }`).
+- **Story → resposta ao story**: o webhook `messages` (com `reply_to.story.id`) acha a oferta e manda
+  a DM (`recipient: { id: sender.id }`).
+- O vínculo `media_id → oferta` é gravado **no momento da publicação** (`media_ofertas`); o registro
+  de STORY expira em `STORY_TTL_HORAS` (48 h) e cai no fallback `/go`. **Nunca** sai link sem o nosso
+  rastreio (sem link → descarte silencioso).
+- Sem **loop** (`is_echo` e comentário do próprio perfil são ignorados) e sem duplicar: a chave do
+  evento (`comment:<id>` / `dm:<mid>`) é única (idempotência atômica).
+
+Configuração (`.env`): `CTA_PALAVRA=QUERO`, `DIRECT_PALAVRAS=QUERO,LINK`, `DIRETO_COMENTARIOS_ATIVO=1`,
+`STORY_TTL_HORAS=48`. No App da Meta é preciso assinar o campo **`comments`** no webhook e ter a
+permissão **`instagram_manage_comments`** (além de `instagram_basic`, `instagram_content_publish` e
+`instagram_manage_messages`). O webhook continua em `POST /webhooks/instagram`.
+
 ## Loja sem credencial = nada de link sem afiliação
 
 Provider sem credencial configurada fica **INATIVO**: a oferta é descartada cedo (sem baixar HTML/imagem) e o sistema **nunca publica link sem o seu rastreio**. As variáveis que faltam aparecem no boot, a cada oferta descartada e no `npm run status`:
@@ -198,6 +219,7 @@ O mesmo item pode chegar por slug, vitrine e encurtadores diferentes — por iss
 | Sintaxe + suíte | `npm run verify` |
 | Links reais na loja (produto + rastreio + imagem) | `npm run verify:links` |
 | Credencial, conta e quota do Instagram | `npm run verify:ig` |
+| Permissão `instagram_manage_comments` + assinatura do campo `comments` | `npm run verify:comentarios` (read-only; `--assinar` faz o `subscribed_apps`) |
 
 **Deploy e manutenção**
 

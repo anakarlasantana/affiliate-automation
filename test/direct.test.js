@@ -118,3 +118,56 @@ test('a DM traz o nosso link e o aviso de automação', () => {
 test('resposta sem link é erro de programação', () => {
   assert.throws(() => montarResposta(''));
 });
+
+/* ================= FEAT-029: leitura de comments e eventos multiplos ================= */
+
+import { deveResponderAlguma, lerComentario, lerEventos } from '../src/canais/direct.js';
+
+test('CA-7 (FEAT-029): lerComentario extrai comment_id, texto, media.id e autor', () => {
+  const c = lerComentario({
+    field: 'comments',
+    value: { id: 'c-1', text: 'QUERO', from: { id: 'IGSID-9' }, media: { id: 'm-1' } },
+  });
+  assert.equal(c.commentId, 'c-1');
+  assert.equal(c.texto, 'QUERO');
+  assert.equal(c.mediaId, 'm-1');
+  assert.equal(c.autorId, 'IGSID-9');
+  assert.equal(lerComentario({}), null);
+});
+
+test('CA-7 (FEAT-029): lerEventos devolve comment e dm do mesmo payload', () => {
+  const payload = {
+    object: 'instagram',
+    entry: [
+      {
+        id: '1784',
+        messaging: [
+          {
+            sender: { id: 'IGSID-1' },
+            timestamp: 1000,
+            message: { mid: 'mid-1', text: 'QUERO', reply_to: { story: { id: 'st-1' } } },
+          },
+        ],
+        changes: [
+          { field: 'comments', value: { id: 'c-1', text: 'QUERO', from: { id: 'IGSID-2' }, media: { id: 'm-1' } } },
+          { field: 'mentions', value: { id: 'x' } },
+        ],
+      },
+    ],
+  };
+  const eventos = lerEventos(payload);
+  const dm = eventos.find((e) => e.tipo === 'dm');
+  const comment = eventos.find((e) => e.tipo === 'comment');
+
+  assert.equal(dm.storyId, 'st-1');
+  assert.equal(dm.igsid, 'IGSID-1');
+  assert.equal(comment.commentId, 'c-1');
+  assert.equal(comment.mediaId, 'm-1');
+});
+
+test('CA-7 (FEAT-029): deveResponderAlguma aceita lista e normaliza acento/caixa', () => {
+  assert.equal(deveResponderAlguma('quero!', ['QUERO', 'LINK']), true);
+  assert.equal(deveResponderAlguma('QUERO', ['LINK']), false);
+  assert.equal(deveResponderAlguma('quẽro', ['QUERO']), true, 'sem acento casa');
+  assert.equal(deveResponderAlguma('queroquero', ['QUERO']), false, 'nao casa no meio de palavra');
+});

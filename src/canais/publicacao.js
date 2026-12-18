@@ -13,6 +13,50 @@ import { publicarFeed, quota } from './instagram.js';
 import { legendaDoFeed, lojaDoLink } from '../midia/legenda.js';
 import { InstagramStory } from './index.js';
 
+/** FEAT-029: chave segura (mesma do oferta.js) para o fallback /go/<chave>. */
+function chaveSegura(chave) {
+  return String(chave || '').replace(/[^A-Za-z0-9_-]/g, '-');
+}
+
+/**
+ * FEAT-029: persiste `media_id -> oferta` para o disparo por webhook.
+ *
+ * Best-effort: o post/story já está no ar ao chamar aqui; falha de gravação
+ * nunca desfaz a publicação (só loga). `deps.registrarMedia` é injetável para
+ * o teste rodar sem SQLite nativo. Sem injeção e sem `deps.canal`, também não
+ * toca no banco (os testes antigos de publicação não passam dependência).
+ */
+function registrarVinculoMedia({ mediaId, postType, registro, chave, deps = {} } = {}) {
+  if (!mediaId) return;
+  const gravar = deps.registrarMedia;
+  if (!gravar && !deps.canal) return; // teste sem banco: nao escreve
+  try {
+    const agora = deps.agora ? deps.agora() : Date.now();
+    const ttlHoras = Number(config?.publicacao?.storyTtlHoras || 0);
+    const expiraEm =
+      postType === 'STORY' && ttlHoras > 0
+        ? new Date(agora + ttlHoras * 3600_000).toISOString().slice(0, 19).replace('T', ' ')
+        : null;
+    const fn =
+      gravar || {
+        registrarMediaOferta: (...a) => import('../database.js').then((m) => m.registrarMediaOferta(...a)),
+      };
+    fn.registrarMediaOferta
+      ? fn.registrarMediaOferta({
+          mediaId,
+          postType,
+          chave,
+          titulo: registro?.titulo || '',
+          affiliateUrl: registro?.link || null,
+          chaveUrl: chaveSegura(String(chave || '').replace(/:post$|:reel$/, '')),
+          expiraEm,
+        })
+      : fn({ mediaId, postType, chave });
+  } catch (erro) {
+    console.warn(`⚠️  Índice media->oferta falhou (publicação segue): ${erro.message}`);
+  }
+}
+
 export const MOTIVOS_PUBLICACAO = {
   SEM_ACERVO: 'sem-acervo',
   DESLIGADO: 'desligado',
@@ -57,12 +101,16 @@ export function conferirPublicacao({
 /**
  * Legenda do story. O link não é clicável no story (limitação da API), então o
  * texto aponta para a bio — é o CTA que combina com o destino configurado.
+ *
+ * FEAT-029: com `ctaPalavra` (ex.: QUERO), o convite vira "comente QUERO" —
+ * o seguidor responde ao story e recebe o link no Direct.
  */
-export function legendaDoStory({ titulo = '', preco } = {}) {
+export function legendaDoStory({ titulo = '', preco, ctaPalavra = '' } = {}) {
   const valor = Number(preco);
   const preçoTxt = Number.isFinite(valor) ? precoCurto(valor) : null;
   const cabeca = [String(titulo || '').trim(), preçoTxt].filter(Boolean).join(' — ');
-  return `${cabeca || 'Oferta'}\n🔗 link na bio`;
+  const palavra = String(ctaPalavra || '').trim();
+  return `${cabeca || 'Oferta'}\n${palavra ? `💬 responda ${palavra} e receba o link` : '🔗 link na bio'}`;
 }
 
 /**
@@ -109,7 +157,11 @@ export async function publicarDoAcervo({ chave, preco, deps = {} } = {}) {
 
   const base = String(baseUrl).replace(/\/+$/, '');
   const imagemUrl = `${base}/midia/${registro.arquivo}`;
-  const legenda = legendaDoStory({ titulo: registro.titulo, preco: valor });
+  const legenda = legendaDoStory({
+    titulo: registro.titulo,
+    preco: valor,
+    ctaPalavra: config.publicacao.ctaPalavra,
+  });
 
   // Quota ANTES de publicar. Sem consulta confiável, não publica.
   let quotaAtual = { usada: 0, total: 0 };
@@ -143,6 +195,13 @@ export async function publicarDoAcervo({ chave, preco, deps = {} } = {}) {
   // Publicou: marca no acervo (é o que alimenta dedup e limite diário).
   if (resultado.publicado) {
     marcarPublicado(midiaDir, chave, { mediaId: resultado.mediaId });
+    registrarVinculoMedia({
+      mediaId: resultado.mediaId,
+      postType: 'STORY',
+      registro,
+      chave,
+      deps,
+    });
   }
 
   return { ...resultado, imagemUrl, legenda, quota: quotaAtual };
@@ -189,6 +248,7 @@ export async function publicarPostDoAcervo({ chavePost, deps = {} } = {}) {
       goDestino: config.publicacao.goDestino,
       convite: config.whatsapp.meuGrupoLink,
       incluirConvite: config.whatsapp.feedConviteNaLegenda,
+      ctaPalavra: config.publicacao.ctaPalavra,
     });
 
   const imagemUrl = `${baseUrl}/midia/${registro.arquivo}`;
@@ -201,6 +261,7 @@ export async function publicarPostDoAcervo({ chavePost, deps = {} } = {}) {
       deps.instagram || { tentativas: 10, esperaMs: 6_000 },
     );
     marcarPublicado(midiaDir, chavePost, { mediaId });
+    registrarVinculoMedia({ mediaId, postType: 'IMAGE', registro, chave: chavePost, deps });
     return { publicado: true, mediaId, legenda, imagemUrl, publicadosHoje, limite };
   } catch (erro) {
     return { publicado: false, motivo: 'erro', erro: erro.message };
@@ -244,6 +305,7 @@ export async function publicarReelDoAcervo({ chaveReel, deps = {} } = {}) {
       goDestino: config.publicacao.goDestino,
       convite: config.whatsapp.meuGrupoLink,
       incluirConvite: config.whatsapp.feedConviteNaLegenda,
+      ctaPalavra: config.publicacao.ctaPalavra,
     });
 
   const videoUrl = `${baseUrl}/midia/${registro.arquivo}`;
@@ -257,6 +319,7 @@ export async function publicarReelDoAcervo({ chaveReel, deps = {} } = {}) {
       deps.instagram || { tentativas: 40, esperaMs: 15_000 },
     );
     marcarPublicado(midiaDir, chaveReel, { mediaId });
+    registrarVinculoMedia({ mediaId, postType: 'REEL', registro, chave: chaveReel, deps });
     return { publicado: true, mediaId, legenda, videoUrl, publicadosHoje, limite };
   } catch (erro) {
     return { publicado: false, motivo: 'erro', erro: erro.message };

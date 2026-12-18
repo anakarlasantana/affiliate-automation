@@ -218,3 +218,21 @@ test('CA-1/CA-4: asteriscos do WhatsApp saem e a loja sai do link', () => {
   assert.equal(lojaDoLink('https://www.magazineluiza.com.br/x'), 'Magalu');
   assert.equal(lojaDoLink('https://kabum.com.br/x'), '');
 });
+
+/* ================= FEAT-029: CTA por palavra-chave ================= */
+
+test('CA-1 (FEAT-029): com ctaPalavra o CTA convida a comentar a palavra-chave', () => {
+  const l = legendaDoFeed({
+    titulo: 'Fone JBL',
+    preco: PRECO,
+    loja: 'MercadoLivre',
+    ctaPalavra: 'QUERO',
+  });
+  assert.match(l, /Comente QUERO e receba o link no Direct/i);
+  assert.doesNotMatch(l, /Link na bio/i, 'nao deve pedir link na bio com a palavra-chave ativa');
+});
+
+test('CA-1 (FEAT-029): sem ctaPalavra o CTA legado "link na bio" segue (fallback)', () => {
+  const l = legendaDoFeed({ titulo: 'Fone', preco: PRECO, goDestino: 'oferta' });
+  assert.match(l, /Link na bio → abre a oferta/);
+});

@@ -366,3 +366,92 @@ test('FEAT-012 CA-7: porta livre sobe o servidor interno', async () => {
   assert.equal(r.proprio, true);
   assert.equal(r.filho.pid, 123);
 });
+
+/* ================= FEAT-029: webhook comments e reply-to-story ================= */
+
+async function comServidorFeat029(executar, { ofertas = {} } = {}) {
+  const privados = [];
+  const directs = [];
+  const cfg = configDeTeste('/tmp/nao-usado');
+  cfg.publicacao.palavraDireto = 'QUERO';
+  cfg.publicacao.palavrasDireto = ['QUERO', 'LINK'];
+  cfg.publicacao.ctaPalavra = 'QUERO';
+  cfg.publicacao.diretoComentariosAtivo = true;
+  cfg.instagram.userId = '1784';
+
+  const servidor = criarServidor({
+    config: cfg,
+    destinos: {},
+    cliques: {},
+    respondidos: {},
+    enviarDirect: async (m) => directs.push(m),
+    enviarPrivateReply: async (m) => privados.push(m),
+    buscarMediaOferta: (id) => ofertas[id] || null,
+    reservarInteracao: () => true,
+    obterChaveAtual: () => 'MLB4161352905',
+  });
+
+  await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
+  const porta = servidor.address().port;
+  try {
+    await executar({ porta, privados, directs });
+  } finally {
+    await new Promise((r) => servidor.close(r));
+  }
+}
+
+const OFERTA_F29 = {
+  media_id: 'm-1',
+  post_type: 'IMAGE',
+  affiliate_url: DESTINO,
+  chave_url: 'MLB4161352905',
+  expirado: false,
+};
+
+test('CA-5 (FEAT-029): webhook comments gera private reply com o link do produto', async () => {
+  const corpo = JSON.stringify({
+    object: 'instagram',
+    entry: [{ id: '1784', time: Date.now(), changes: [{ field: 'comments', value: { id: 'c-1', text: 'QUERO', from: { id: 'IGSID-1' }, media: { id: 'm-1' } } }] }],
+  });
+  await comServidorFeat029(
+    async ({ porta, privados, directs }) => {
+      const r = await pedir(porta, {
+        method: 'POST',
+        caminho: '/webhooks/instagram',
+        corpo,
+        headers: { 'x-hub-signature-256': assinar(corpo), 'content-type': 'application/json' },
+      });
+      assert.equal(r.status, 200);
+      await new Promise((res) => setTimeout(res, 40));
+      assert.equal(privados.length, 1);
+      assert.equal(privados[0].commentId, 'c-1');
+      assert.match(privados[0].texto, /mercadolivre/);
+      assert.equal(directs.length, 0);
+    },
+    { ofertas: { 'm-1': OFERTA_F29 } },
+  );
+});
+
+test('CA-6 (FEAT-029): webhook messages reply-to-story envia DM com o link', async () => {
+  const corpo = JSON.stringify({
+    object: 'instagram',
+    entry: [{ id: '1784', time: Date.now(), messaging: [{ sender: { id: 'IGSID-1' }, timestamp: Date.now(), message: { mid: 'mid-1', text: 'QUERO', reply_to: { story: { id: 'm-1' } } } }] }],
+  });
+  await comServidorFeat029(
+    async ({ porta, directs, privados }) => {
+      const r = await pedir(porta, {
+        method: 'POST',
+        caminho: '/webhooks/instagram',
+        corpo,
+        headers: { 'x-hub-signature-256': assinar(corpo), 'content-type': 'application/json' },
+      });
+      assert.equal(r.status, 200);
+      await new Promise((res) => setTimeout(res, 40));
+      assert.equal(directs.length, 1);
+      assert.equal(directs[0].igsid, 'IGSID-1');
+      assert.match(directs[0].texto, /mercadolivre/);
+      assert.equal(privados.length, 0);
+    },
+    { ofertas: { 'm-1': OFERTA_F29 } },
+  );
+});

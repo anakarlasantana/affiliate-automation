@@ -227,9 +227,13 @@ export function limparUrlDeConvite(url) {
 /**
  * A legenda do feed (CA-1..CA-8).
  *
+ * FEAT-029: quando `ctaPalavra` é informado (ex.: `QUERO`), o CTA convida a
+ * COMENTAR a palavra-chave e receber o link no Direct. Sem ele, mantém o
+ * \"Link na bio\" legado (fallback) — por isso o parâmetro é opcional.
+ *
  * @param {{titulo?:string, preco?:object|null, loja?:string, cupom?:object|null,
  *   goDestino?:string, texto?:string, extrasHashtags?:string[],
- *   convite?:string, incluirConvite?:boolean}} [dados]
+ *   convite?:string, incluirConvite?:boolean, ctaPalavra?:string}} [dados]
  * @returns {string}
  */
 export function legendaDoFeed({
@@ -242,6 +246,7 @@ export function legendaDoFeed({
   extrasHashtags = [],
   convite = '',
   incluirConvite = true,
+  ctaPalavra = '',
 } = {}) {
   const linhas = [gancho({ titulo, preco }), ''];
 
@@ -261,10 +266,14 @@ export function legendaDoFeed({
   if (loja) linhas.push(`🏬 ${loja}`);
 
   // CA-5: a promessa tem de casar com o destino real do /go.
+  // FEAT-029: com a palavra-chave, o convite é comentar e receber no Direct.
+  const palavra = String(ctaPalavra || '').trim();
   linhas.push(
-    goDestino === 'grupo'
-      ? '🔗 Link na bio → entra no grupo'
-      : '🔗 Link na bio → abre a oferta',
+    palavra
+      ? `💬 Comente ${palavra} e receba o link no Direct`
+      : goDestino === 'grupo'
+        ? '🔗 Link na bio → entra no grupo'
+        : '🔗 Link na bio → abre a oferta',
   );
 
   // O convite só entra quando a bio NÃO leva ao grupo — repetir seria ruído.

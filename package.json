@@ -11,6 +11,7 @@
     "verify": "npm run check && npm test",
     "verify:links": "node scripts/verificar-links.mjs",
     "verify:ig": "node scripts/verificar-ig.mjs",
+    "verify:comentarios": "node scripts/verificar-comentarios.mjs",
     "verify:api": "npm run verify:links && npm run verify:ig",
     "ensaiar": "node scripts/ensaiar-story.mjs",
     "publicar": "node scripts/publicar-story.mjs",

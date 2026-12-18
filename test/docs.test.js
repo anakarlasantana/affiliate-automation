@@ -126,3 +126,21 @@ test('CA-8 (FEAT-025): a documentação explica o cupom sem produto', () => {
   assert.match(porLoja, /Cupom sem produto/i, 'a doc por loja deve explicar o caso');
   assert.match(porLoja, /cupom-sem-vitrine/, 'o motivo do descarte deve estar documentado');
 });
+
+test('CA-9 (FEAT-029): o .env.example documenta a palavra-chave, o TTL e a permissao', () => {
+  const env = ler('.env.example');
+  for (const v of ['CTA_PALAVRA', 'DIRECT_PALAVRAS', 'STORY_TTL_HORAS', 'DIRETO_COMENTARIOS_ATIVO']) {
+    assert.ok(env.includes(v), `.env.example deve citar ${v}`);
+  }
+  assert.match(env, /instagram_manage_comments/, 'precisa citar a permissao de comentarios');
+});
+
+test('CA-10 (FEAT-029): README e arquitetura explicam o CTA por palavra-chave e o indice media_ofertas', () => {
+  const readme = fs.readFileSync(path.join(RAIZ, 'README.md'), 'utf8');
+  const arquitetura = fs.readFileSync(path.join(RAIZ, 'docs', 'harness', 'arquitetura.md'), 'utf8');
+
+  assert.match(readme, /palavra-chave/i, 'README deve explicar o CTA por palavra-chave');
+  assert.match(readme, /link na bio/i, 'README mantem "link na bio" como fallback');
+  assert.match(arquitetura, /FEAT-029/, 'arquitetura deve registrar a FEAT-029');
+  assert.match(arquitetura, /media_ofertas/, 'arquitetura deve citar o indice media_ofertas');
+});
