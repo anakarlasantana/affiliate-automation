@@ -21,11 +21,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
+  argsSsh,
   blocoParaColar,
   chavesFaltantes,
   exclusoesRsync,
   hostDeMidia,
+  normalizarPorta,
   passosRollback,
+  sshDeRsync,
   validarAssets,
 } from '../src/deploy.js';
 
@@ -44,6 +47,7 @@ const chave = pegar(
   path.join(process.env.HOME || '', 'Downloads/ssh-key-2026-09-21.key'),
 );
 const usuario = pegar('user', 'ubuntu');
+const porta = normalizarPorta(pegar('porta', '22'));
 const alvo = pegar('alvo', '/opt/affiliate-automation');
 const prev = `${alvo}.prev`;
 const aplicar = args.includes('--apply');
@@ -58,29 +62,42 @@ function ssh(comando, { silencioso = false } = {}) {
     log(`    ssh ${comando.slice(0, 130)}${comando.length > 130 ? '…' : ''}`);
     return '';
   }
-  const saida = execFileSync(
-    'ssh',
-    [
-      '-i',
-      chave,
-      '-o',
-      'BatchMode=yes',
-      '-o',
-      'StrictHostKeyChecking=accept-new',
-      `${usuario}@${host}`,
-      comando,
-    ],
-    // ARMADILHA: com stdio 'inherit' o execFileSync devolve null — a leitura do
-    // .env remoto vinha vazia e a comparação mentia ("faltam 2 chaves" quando
-    // faltavam 24). Quem precisa da saída pede `silencioso`, que captura o pipe.
-    { encoding: 'utf8', stdio: silencioso ? ['ignore', 'pipe', 'pipe'] : 'inherit' },
-  );
-  return silencioso ? saida ?? '' : '';
+  try {
+    const saida = execFileSync(
+      'ssh',
+      // argsSsh: -o ConnectTimeout (não pendura minutos na porta fechada) e
+      // `-p <porta>` quando a VPS usa SSH fora da 22 (--porta).
+      [...argsSsh({ chave, usuario, host, porta }), comando],
+      // ARMADILHA: com stdio 'inherit' o execFileSync devolve null e NÃO captura
+      // stderr (o erro do ssh virava stack do Node, sem a dica). Por isso o stderr
+      // vem por pipe SEMPRE; o stdout só é capturado no modo silencioso. O que o
+      // usuário precisa ver (stdout do comando remoto) é ecoado na mão.
+      {
+        encoding: 'utf8',
+        stdio: silencioso ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    if (!silencioso && saida) process.stdout.write(saida);
+    return silencioso ? saida ?? '' : '';
+  } catch (erro) {
+    const stderr = String(erro?.stderr || '');
+    if (stderr && !silencioso) process.stderr.write(stderr);
+    const txt = `${stderr} ${erro?.message || ''}`;
+    if (/timed out|Connection timed out|Operation timed out/i.test(txt)) {
+      console.error(`⛔ SSH sem resposta em ${host}:${porta} (timeout).`);
+      console.error('   Causa típica: porta SSH bloqueada. Libere TCP ' + porta +
+        ' na Security List do OCI e no iptables do host');
+      console.error('   (`sudo iptables -I INPUT 5 -p tcp --dport ' + porta + ' -j ACCEPT`).');
+      console.error('   Se a VPS usa outra porta: `--porta <n>` (ex.: --porta 2222).');
+      process.exit(4);
+    }
+    throw erro;
+  }
 }
 
 if (!host) {
   console.error(
-    'uso: node scripts/deploy-vps.mjs --host <ip> [--dns <nome>] [--apply|--dry-run] [--rollback]',
+    'uso: node scripts/deploy-vps.mjs --host <ip> [--dns <nome>] [--porta <ssh>] [--apply|--dry-run] [--rollback]',
   );
   process.exit(1);
 }
@@ -148,7 +165,7 @@ if (aplicar) {
       '--rsync-path',
       'sudo -n rsync',
       '-e',
-      `ssh -i ${chave} -o BatchMode=yes`,
+      sshDeRsync({ chave, porta }),
       ...exclusoesRsync(),
       './',
       `${usuario}@${host}:${alvo}/`,

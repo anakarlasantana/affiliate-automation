@@ -282,16 +282,22 @@ sudo apt install -y caddy
 sudo systemctl enable --now caddy
 ```
 
-E as portas **80/443** precisam estar abertas em **dois** lugares:
+E as portas **80/443** (e a **22**, por onde o deploy entra por SSH) precisam estar abertas em **dois** lugares:
 
 1. **Console OCI** → Instances → instância → Subnet → Security List → *Add Ingress Rules*
-   (`0.0.0.0/0`, TCP, 80 e 443);
-2. **no host** — o `iptables` do Debian termina com `REJECT`:
+   (`0.0.0.0/0`, TCP, 80, 443 e **22**);
+2. **no host** — o `iptables` do Debian termina com `REJECT`. Sem a regra da 22 o deploy
+   (`deploy:vps`) fica em **timeout** na conexão (ping também some) — não é a chave:
    ```bash
-   sudo iptables -I INPUT 5 -p tcp --dport 80 -j ACCEPT
-   sudo iptables -I INPUT 6 -p tcp --dport 443 -j ACCEPT
+   sudo iptables -I INPUT 5 -p tcp --dport 22 -j ACCEPT
+   sudo iptables -I INPUT 6 -p tcp --dport 80 -j ACCEPT
+   sudo iptables -I INPUT 7 -p tcp --dport 443 -j ACCEPT
    sudo netfilter-persistent save
    ```
+   Agora o `deploy:vps` tem `-o ConnectTimeout=15`: quando a porta está bloqueada ele
+   falha em segundos com a dica (`⛔ SSH sem resposta em …:22 (timeout)`) em vez de
+   travar; e aceita `--porta <n>` se a VPS usa SSH fora da 22
+   (`npm run deploy:vps -- --host <ip> --porta 2222 --apply`).
 
 A **porta 3000 continua fechada**: o servidor de mídia escuta só em loopback e o Caddy é quem expõe
 (`deploy/Caddyfile` → `reverse_proxy 127.0.0.1:3000`).

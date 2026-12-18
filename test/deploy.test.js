@@ -14,12 +14,15 @@ import path from 'node:path';
 import {
   ASSETS_OBRIGATORIOS,
   EXCLUSOES,
+  argsSsh,
   blocoParaColar,
   chavesDoEnv,
   chavesFaltantes,
   exclusoesRsync,
   hostDeMidia,
+  normalizarPorta,
   passosRollback,
+  sshDeRsync,
   validarAssets,
 } from '../src/deploy.js';
 
@@ -206,4 +209,37 @@ test('CA-2: o .env.example do repositório cobre as chaves obrigatórias', () =>
   ]) {
     assert.ok(chaves.includes(obrigatoria), `exemplo precisa documentar ${obrigatoria}`);
   }
+});
+
+/* ================= FEAT-030: SSH em porta customizada + timeout ================= */
+
+test('FEAT-030: normalizarPorta aceita 1-65535 e cai em 22 quando invalida', () => {
+  assert.equal(normalizarPorta('2222'), 2222);
+  assert.equal(normalizarPorta(22), 22);
+  assert.equal(normalizarPorta('abc'), 22);
+  assert.equal(normalizarPorta(''), 22);
+  assert.equal(normalizarPorta('70000'), 22, 'acima do maximo volta ao padrao');
+  assert.equal(normalizarPorta('0'), 22);
+});
+
+test('FEAT-030: argsSsh sempre tem ConnectTimeout e so usa -p fora da 22', () => {
+  const base = { chave: '/k', usuario: 'ubuntu', host: '1.2.3.4' };
+  const a22 = argsSsh(base);
+  assert.ok(a22.includes('ConnectTimeout=15'), 'timeout evita o ssh pendurado');
+  assert.ok(!a22.includes('-p'), 'porta 22 (padrao) nao precisa de -p');
+  assert.equal(a22.at(-1), 'ubuntu@1.2.3.4');
+
+  const a2222 = argsSsh({ ...base, porta: 2222 });
+  assert.equal(a2222[a2222.indexOf('-p') + 1], '2222', '--porta vira -p');
+  assert.equal(a2222.at(-1), 'ubuntu@1.2.3.4');
+});
+
+test('FEAT-030: sshDeRsync leva a porta e o timeout para o -e do rsync', () => {
+  const padrao = sshDeRsync({ chave: '/k' });
+  assert.match(padrao, /^ssh -i \/k /);
+  assert.match(padrao, /ConnectTimeout=15/);
+  assert.doesNotMatch(padrao, /-p 22/);
+
+  const p2222 = sshDeRsync({ chave: '/k', porta: 2222 });
+  assert.match(p2222, /-p 2222/);
 });

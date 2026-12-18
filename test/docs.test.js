@@ -144,3 +144,10 @@ test('CA-10 (FEAT-029): README e arquitetura explicam o CTA por palavra-chave e 
   assert.match(arquitetura, /FEAT-029/, 'arquitetura deve registrar a FEAT-029');
   assert.match(arquitetura, /media_ofertas/, 'arquitetura deve citar o indice media_ofertas');
 });
+
+test('FEAT-030: o README ensina a liberar a porta 22 e o --porta do deploy', () => {
+  const readme = fs.readFileSync(path.join(RAIZ, 'README.md'), 'utf8');
+  assert.match(readme, /dport 22/, 'README precisa da regra de iptables para a 22');
+  assert.match(readme, /--porta/, 'README precisa documentar --porta no deploy:vps');
+  assert.match(readme, /ConnectTimeout/, 'README deve citar que o deploy tem timeout');
+});

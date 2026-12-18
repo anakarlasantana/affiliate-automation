@@ -153,3 +153,62 @@ export function passosRollback({
   passos.push('systemctl start affiliate-automation');
   return passos;
 }
+
+/* ================= FEAT-030: SSH em porta customizada + timeout ================= */
+
+/** Porta SSH válida (1-65535). Inválida/ausente -> 22 (padrão do sshd). */
+export function normalizarPorta(valor, padrao = 22) {
+  const n = Number.parseInt(valor, 10);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) return padrao;
+  return n;
+}
+
+/**
+ * Argumentos do `ssh` usados pelo deploy.
+ *
+ * POR QUE existe: o deploy usava `ssh -i <chave> -o BatchMode=yes ubuntu@host`
+ * sem `ConnectTimeout`. Quando a porta 22 está bloqueada (Security List do OCI,
+ * firewall do provedor) o ssh fica pendurado por minutos e o script "trava" no
+ * passo [0]. Aqui vai o timeout curto e, se a VPS usa outra porta de SSH,
+ * o `-p <porta>` (`--porta`).
+ *
+ * @param {{chave:string, usuario:string, host:string, porta?:number, timeout?:number}} o
+ * @returns {string[]} argv antes do comando remoto
+ */
+export function argsSsh({ chave, usuario, host, porta = 22, timeout = 15 } = {}) {
+  if (!chave || !usuario || !host) throw new Error('chave, usuario e host são obrigatórios');
+  const args = [
+    '-i',
+    String(chave),
+    '-o',
+    'BatchMode=yes',
+    '-o',
+    'StrictHostKeyChecking=accept-new',
+    '-o',
+    `ConnectTimeout=${Number.isInteger(Number(timeout)) && Number(timeout) > 0 ? Number(timeout) : 15}`,
+  ];
+  const p = normalizarPorta(porta);
+  if (p !== 22) args.push('-p', String(p));
+  args.push(`${usuario}@${host}`);
+  return args;
+}
+
+/**
+ * Valor do `-e` do rsync (mesmo ssh do deploy, com a porta, se diferente de 22).
+ * @param {{chave:string, porta?:number, timeout?:number}} o
+ */
+export function sshDeRsync({ chave, porta = 22, timeout = 15 } = {}) {
+  if (!chave) throw new Error('chave é obrigatória');
+  const partes = [
+    'ssh',
+    '-i',
+    String(chave),
+    '-o',
+    'BatchMode=yes',
+    '-o',
+    `ConnectTimeout=${Number.isInteger(Number(timeout)) && Number(timeout) > 0 ? Number(timeout) : 15}`,
+  ];
+  const p = normalizarPorta(porta);
+  if (p !== 22) partes.push('-p', String(p));
+  return partes.join(' ');
+}
