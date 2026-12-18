@@ -28,7 +28,7 @@
     "@wppconnect-team/wppconnect": "2.3.3",
     "@wppconnect/wa-js": "4.6.0",
     "axios": "^1.7.4",
-    "better-sqlite3": "^11.3.0",
+    "better-sqlite3": "12.11.1",
     "dotenv": "^16.4.5",
     "puppeteer-core": "24.43.1",
     "telegram": "^2.26.3"

@@ -147,9 +147,15 @@ log('    (instalar com: sudo apt install -y rsync ffmpeg caddy)');
 passo(1, 'backup do banco + cópia do código atual');
 const carimbo = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
 const backupBanco = `${alvo}/data/ofertas.db.bak.${carimbo}`;
+// `--exclude node_modules`: a cópia do código para `.prev` não precisa das
+// dependências instaladas (o `npm ci` refaz) e copiar node_modules com build
+// nativo dá "directory has vanished" (rsync code 24) quando o app está no ar —
+// foi o que travou o deploy em 18/12. Também exclui `logs/` e `data/` (o banco
+// já tem backup próprio acima).
 ssh(
   `sudo -n cp ${alvo}/data/ofertas.db ${backupBanco} && ` +
-    `sudo -n rsync -a ${alvo}/ ${prev}/ && echo backup-ok`,
+    `sudo -n rsync -a --exclude node_modules --exclude logs --exclude data ${alvo}/ ${prev}/ ` +
+    `|| sudo -n test $? -eq 24; echo backup-ok`,
 );
 log(`    backup do banco: ${backupBanco}`);
 
@@ -177,7 +183,10 @@ if (aplicar) {
 
 passo(3, 'dependências e ferramentas (ffmpeg, Caddy, better-sqlite3)');
 ssh(
-  `cd ${alvo} && sudo -n -u affiliate npm ci && ` +
+  // PUPPETEER_SKIP_DOWNLOAD=1: o servidor usa o Chromium do sistema (CHROME_PATH),
+  // não o browser que o puppeteer baixa do CDN do Chrome — baixar ali é
+  // desnecessário e vira ponto de falha de rede no deploy.
+  `cd ${alvo} && sudo -n -u affiliate env PUPPETEER_SKIP_DOWNLOAD=1 npm ci && ` +
     `sudo -n -u affiliate node -e "require('better-sqlite3')" && ` +
     `ffmpeg -version | head -1 && caddy version`,
 );
